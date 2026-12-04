@@ -95,6 +95,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.ui.platform.LocalConfiguration
+import android.content.res.Configuration
 
 /** Dialogs the main screen can show; one at a time. */
 sealed interface Dlg {
@@ -147,7 +152,18 @@ fun MainScreen(vm: MainViewModel, navigate: (Screen) -> Unit, openFile: (PaneSta
         },
     ) {
         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-            Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+            val config = LocalConfiguration.current
+            val isLandscape = config.orientation == Configuration.ORIENTATION_LANDSCAPE
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+                    .then(
+                        if (isLandscape) Modifier.windowInsetsPadding(WindowInsets.safeDrawing)
+                        else Modifier
+                    )
+            ) {
                 TopBar(vm, onMenu = { scope.launch { drawer.open() } }, show = { dlg = it }, navigate = navigate)
                 val onLong: (PaneState) -> (FEntry) -> Unit = { p ->
                     { e ->
