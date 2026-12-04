@@ -1,38 +1,73 @@
 package app.twinfile.fs
 
+import java.text.Collator
+import java.util.Locale
+
 enum class SortBy { NAME, DATE, SIZE, TYPE }
 
 data class SortSpec(val by: SortBy = SortBy.NAME, val reverse: Boolean = false)
 
-/** Case-insensitive comparison that orders "file2" before "file10". */
+/**
+ * 自然排序：数字段自然序，非数字段使用中文拼音排序（Collator）
+ */
 object NaturalOrder : Comparator<String> {
+    private val collator = Collator.getInstance(Locale.CHINA).apply {
+        strength = Collator.PRIMARY // 忽略声调，浏览更友好
+    }
+
     override fun compare(a: String, b: String): Int {
         var i = 0
         var j = 0
         while (i < a.length && j < b.length) {
             val ca = a[i]
             val cb = b[j]
+
             if (ca.isDigit() && cb.isDigit()) {
-                var ei = i
-                while (ei < a.length && a[ei].isDigit()) ei++
-                var ej = j
-                while (ej < b.length && b[ej].isDigit()) ej++
+                // 数字段：沿用原自然数字逻辑
+                val ei = run {
+                    var p = i
+                    while (p < a.length && a[p].isDigit()) p++
+                    p
+                }
+                val ej = run {
+                    var p = j
+                    while (p < b.length && b[p].isDigit()) p++
+                    p
+                }
                 val na = a.substring(i, ei).trimStart('0')
                 val nb = b.substring(j, ej).trimStart('0')
-                if (na.length != nb.length) return na.length - nb.length
-                val c = na.compareTo(nb)
-                if (c != 0) return c
+                val cmp = if (na.length != nb.length) {
+                    na.length - nb.length
+                } else {
+                    na.compareTo(nb)
+                }
+                if (cmp != 0) return cmp
                 i = ei
                 j = ej
+                continue
             } else {
-                val c = ca.lowercaseChar().compareTo(cb.lowercaseChar())
-                if (c != 0) return c
-                i++
-                j++
+                // 收集连续非数字片段，整体比较
+                val ei = run {
+                    var p = i
+                    while (p < a.length && !a[p].isDigit()) p++
+                    p
+                }
+                val ej = run {
+                    var p = j
+                    while (p < b.length && !b[p].isDigit()) p++
+                    p
+                }
+                val segA = a.substring(i, ei)
+                val segB = b.substring(j, ej)
+                val cmp = collator.compare(segA, segB)
+                if (cmp != 0) return cmp
+                i = ei
+                j = ej
+                continue
             }
         }
-        val rest = (a.length - i) - (b.length - j)
-        return if (rest != 0) rest else a.compareTo(b)
+        // 其中一个串耗尽，比较剩余部分
+        return collator.compare(a.substring(i), b.substring(j))
     }
 }
 
