@@ -189,7 +189,12 @@ fun SettingsScreen(vm: MainViewModel, back: () -> Unit) {
             Toggle("启动时检查更新", "有新版本时提示，可以选择更新或以后再说", p.autoUpdate) { p.update { autoUpdate = it } }
             val context = androidx.compose.ui.platform.LocalContext.current
             Item("检查更新", "当前版本 v${app.twinfile.update.Updater.current}") { vm.checkUpdate(manual = true) }
-            Item("GitHub 发布页", app.twinfile.update.Updater.RELEASES_PAGE) { app.twinfile.update.Updater.openPage(context) }
+            Item("源项目 GitHub 发布页", app.twinfile.update.Updater.UPSTREAM_RELEASES_PAGE) {
+                app.twinfile.update.Updater.openPage(context, app.twinfile.update.Updater.UPSTREAM_RELEASES_PAGE)
+            }
+            Item("本分支 GitHub 发布页", app.twinfile.update.Updater.RELEASES_PAGE) {
+                app.twinfile.update.Updater.openPage(context)
+            }
             Group("关于")
             Item("TwinFile", "开源免费的双栏文件管理器 · MIT 许可") {}
         }

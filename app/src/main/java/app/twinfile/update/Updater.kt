@@ -16,8 +16,10 @@ import java.util.concurrent.TimeUnit
 
 /** Checks GitHub Releases for a newer build and installs it. */
 object Updater {
-    const val REPO = "copylee711/twinfile"
+    const val REPO = "naoshishusheng/twinfile"
     const val RELEASES_PAGE = "https://github.com/$REPO/releases"
+    const val UPSTREAM_REPO = "copylee711/twinfile"
+    const val UPSTREAM_RELEASES_PAGE = "https://github.com/$UPSTREAM_REPO/releases"
 
     data class Release(
         val version: String,
