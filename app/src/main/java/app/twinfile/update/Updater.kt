@@ -47,7 +47,7 @@ object Updater {
         }
         val j = JSONObject(body)
         val version = j.optString("tag_name").removePrefix("v")
-        if (compare(version, current) <= 0) return null
+        if (forkCompare(version, current) <= 0) return null
         val assets = j.optJSONArray("assets") ?: return null
         var apk: JSONObject? = null
         var sums: String? = null
@@ -74,6 +74,37 @@ object Updater {
             if (d != 0) return d
         }
         return (if ('-' in a) 0 else 1).compareTo(if ('-' in b) 0 else 1)
+    }
+
+    fun forkCompare(a: String, b: String): Int {
+        data class Ver(
+            val majorParts: List<Int>,
+            val forkNum: Int?,
+            val hasHyphen: Boolean
+        )
+
+        fun parse(v: String): Ver {
+            val left = v.substringBefore('-')
+            val majorParts = left.split('.').map { it.toIntOrNull() ?: 0 }
+            val hasHyphen = '-' in v
+            val suffix = v.substringAfter('-', "")
+            val forkNum = if (suffix.startsWith("fork.")) {
+                suffix.removePrefix("fork.").toIntOrNull()
+            } else {
+                null
+            }
+            return Ver(majorParts, forkNum, hasHyphen)
+        }
+        val va = parse(a)
+        val vb = parse(b)
+        for (i in 0 until maxOf(va.majorParts.size, vb.majorParts.size)) {
+            val d = va.majorParts.getOrElse(i) { 0 }.compareTo(vb.majorParts.getOrElse(i) { 0 })
+            if (d != 0) return d
+        }
+        if (va.forkNum != null && vb.forkNum != null) {
+            return va.forkNum.compareTo(vb.forkNum)
+        }
+        return (if (va.hasHyphen) 0 else 1).compareTo(if (vb.hasHyphen) 0 else 1)
     }
 
     /**
