@@ -73,7 +73,15 @@ object NaturalOrder : Comparator<String> {
 
 /** Folders always come first; [SortSpec.reverse] flips the order inside each group. */
 fun List<FEntry>.sortedBy(spec: SortSpec): List<FEntry> {
-    val byName = Comparator<FEntry> { x, y -> NaturalOrder.compare(x.name, y.name) }
+    val byName = Comparator<FEntry> { x, y ->
+        val xHidden = x.name.startsWith('.')
+        val yHidden = y.name.startsWith('.')
+        if (xHidden != yHidden) {
+            //隐藏在前
+            return@Comparator if (xHidden) -1 else 1
+        }
+        NaturalOrder.compare(x.name, y.name)
+    }
     val key: Comparator<FEntry> = when (spec.by) {
         SortBy.NAME -> byName
         SortBy.DATE -> compareByDescending<FEntry> { it.mtime }.then(byName)
