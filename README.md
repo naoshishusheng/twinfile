@@ -1,3 +1,17 @@
+# 修改说明
+
+基于原版 [TwinFile](https://github.com/copylee711/twinfile) 二次优化的分支，在保留原版功能的基础上进行bug修复、体验优化和操作细节优化。
+
+# 下载
+
+本分支发布页
+
+[Releases](https://github.com/naoshishusheng/twinfile/releases)
+
+---
+
+## 以下为源项目 README
+
 <div align="center">
 
 <img src="docs/images/logo.svg" width="96" height="96" alt="TwinFile 图标">
