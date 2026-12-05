@@ -167,6 +167,12 @@ fun SettingsScreen(vm: MainViewModel, back: () -> Unit) {
                 else "已为 ${p.openers.size} 种类型设置（${p.openers.keys.take(6).joinToString(" ")}）· 点按全部清除") {
                 p.update { openers.clear() }
             }
+            Toggle(
+                title = "直接使用系统打开方式",
+                sub = "开启后将忽略应用内设置的默认打开方式",
+                checked = p.useSystemDefaultOpener,
+                onChange = { p.update { useSystemDefaultOpener = it } }
+            )
             Toggle("保留修改时间", "复制、解压时保持原文件的修改时间", p.keepMtime) { p.update { keepMtime = it } }
             Group("回收站")
             Toggle("启用回收站", "删除本地文件时可以先移到回收站", p.trashEnabled) { p.update { trashEnabled = it } }

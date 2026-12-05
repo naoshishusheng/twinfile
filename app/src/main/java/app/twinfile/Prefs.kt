@@ -53,6 +53,7 @@ class Prefs(dir: File) {
     val openers = androidx.compose.runtime.mutableStateMapOf<String, String>()
     val recent = mutableStateListOf<Recent>()
     val openedFiles = mutableStateListOf<Recent>()
+    var useSystemDefaultOpener by mutableStateOf(false)
 
     init {
         val j = store.load()
@@ -117,6 +118,7 @@ class Prefs(dir: File) {
             .put("recent", JSONArray().also { a ->
                 recent.forEach { a.put(JSONObject().put("source", it.source).put("path", it.path).put("dir", it.isDir).put("time", it.time)) }
             })
+            .put("useSystemDefaultOpener", useSystemDefaultOpener)
     }
 
 

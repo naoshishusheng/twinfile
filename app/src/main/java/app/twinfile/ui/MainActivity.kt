@@ -56,6 +56,7 @@ import app.twinfile.ops.Archive
 import app.twinfile.ops.Ops
 import app.twinfile.ops.ArchiveFormat
 import java.io.File
+import android.content.ComponentName
 
 class MainActivity : ComponentActivity() {
     companion object {
@@ -300,12 +301,22 @@ class MainActivity : ComponentActivity() {
     /** Opens [f] with its remembered default app, or asks with the 打开方式 dialog. */
     private fun openExternal(f: File, choose: Boolean) {
         val mime = Opener.mime(f.name)
-        if (!choose) {
-            val saved = vm.prefs.openers[Opener.defaultKey(f, mime)]?.let { android.content.ComponentName.unflattenFromString(it) }
-            if (saved != null && Opener.launch(this, f, mime, saved)) return
-            // No default of our own: let the system pick (its own default, or its chooser).
-            if (Opener.launch(this, f, mime, null)) return
+        val useSystemDirect = vm.prefs.useSystemDefaultOpener
+
+        if (useSystemDirect) {
+            // 开关开启：全部交给系统，无视我们自己保存的默认
+            Opener.launch(this, f, mime, null)
+            return
         }
+
+        // 开关关闭：你的新逻辑
+        val saved = vm.prefs.openers[Opener.defaultKey(f, mime)]?.let {
+            ComponentName.unflattenFromString(it)
+        }
+        if (saved != null && Opener.launch(this, f, mime, saved)) {
+            return
+        }
+        // 没有保存默认 → 弹出内置选择框
         vm.openRequest = OpenRequest(f, mime)
     }
 
