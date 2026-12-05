@@ -70,6 +70,9 @@ class MainActivity : ComponentActivity() {
         vm.syncBoardApproval = null
     }
     private var granted by mutableStateOf(false)
+    private var showExtractConfirm by mutableStateOf(false)
+    private var pendingExtractPane: PaneState? = null
+    private var pendingExtractEntry: FEntry? = null
     private val googleAuthorization = registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
         if (result.resultCode != RESULT_OK) {
             vm.cloudBusy = false
@@ -146,6 +149,28 @@ class MainActivity : ComponentActivity() {
                 val passwordRequest = Ops.jobs.firstNotNullOfOrNull { it.passwords.request }
                     ?: vm.archivePasswords.request
                 passwordRequest?.let { ArchivePasswordDialog(it) }
+                // 新增解压确认弹窗
+                if (showExtractConfirm) {
+                    ExtractConfirmDialog(
+                        fileName = pendingExtractEntry?.name ?: "",
+                        onDismiss = {
+                            showExtractConfirm = false
+                            pendingExtractPane = null
+                            pendingExtractEntry = null
+                        },
+                        onConfirm = {
+                            val p = pendingExtractPane
+                            val entry = pendingExtractEntry
+                            if (p != null && entry != null) {
+                                actions.extract(p, entry, false)
+                            }
+                            showExtractConfirm = false
+                            pendingExtractPane = null
+                            pendingExtractEntry = null
+                        }
+                    )
+                }
+
                 androidx.compose.runtime.LaunchedEffect(vm.syncBoardApproval) {
                     if (vm.syncBoardApproval != null) {
                         try {
@@ -290,12 +315,26 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun openFile(pane: PaneState, e: FEntry) {
-        val format = Archive.format(e.name)
-        if (!e.isDir && pane.source === vm.app.local && format != null && format != ArchiveFormat.ZIP) {
-            actions.extract(pane, e, false)
+        if (e.isDir || pane.source !== vm.app.local) {
+            vm.openFile(pane, e) { f -> openExternal(f, choose = false) }
             return
         }
-        vm.openFile(pane, e) { f -> openExternal(f, choose = false) }
+        val ext = app.twinfile.fs.Paths.extension(e.name).lowercase()
+        val format = Archive.format(e.name)
+
+        when {
+            format != null && format != ArchiveFormat.ZIP -> {
+                pendingExtractPane = pane
+                pendingExtractEntry = e
+                showExtractConfirm = true
+            }
+            ext in setOf("apk", "apks", "xapk") -> {
+                openExternal(localFile(pane, e), choose = false)
+            }
+            else -> {
+                vm.openFile(pane, e) { f -> openExternal(f, choose = false) }
+            }
+        }
     }
 
     /** Opens [f] with its remembered default app, or asks with the 打开方式 dialog. */

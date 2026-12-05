@@ -35,7 +35,7 @@ object Archive {
         name.endsWith(".tar.gz", true) || name.endsWith(".tgz", true) -> ArchiveFormat.TAR_GZ
         name.endsWith(".tar", true) -> ArchiveFormat.TAR
         name.endsWith(".7z", true) -> ArchiveFormat.SEVEN_Z
-        Paths.extension(name) in setOf("zip", "apks", "xapk", "jar") -> ArchiveFormat.ZIP
+        Paths.extension(name) in setOf("zip", "apk", "apks", "xapk", "jar") -> ArchiveFormat.ZIP
         else -> null
     }
 

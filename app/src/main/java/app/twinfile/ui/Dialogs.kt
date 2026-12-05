@@ -175,6 +175,25 @@ fun DeleteDialog(count: Int, firstName: String, canTrash: Boolean, trashDefault:
 }
 
 @Composable
+fun ExtractConfirmDialog(
+    fileName: String,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("解压") },
+        text = {
+            Column {
+                Text("解压「$fileName」到此处？")
+            }
+        },
+        confirmButton = { TextButton(onConfirm) { Text("确认") } },
+        dismissButton = { TextButton(onDismiss) { Text("取消") } },
+    )
+}
+
+@Composable
 fun ConflictDialog(c: Conflict, onAnswer: (Resolution?, Boolean) -> Unit) {
     var all by remember { mutableStateOf(false) }
     AlertDialog(

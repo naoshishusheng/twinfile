@@ -100,6 +100,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.ui.platform.LocalConfiguration
 import android.content.res.Configuration
+import androidx.compose.material.icons.filled.RemoveRedEye
 
 /** Dialogs the main screen can show; one at a time. */
 sealed interface Dlg {
@@ -277,6 +278,20 @@ fun DialogHost(vm: MainViewModel, d: Dlg, close: () -> Unit, show: (Dlg) -> Unit
                     add(MenuAction("复制", Icons.Filled.ContentCopy) { vm.toClip(p, es, move = false) })
                     add(MenuAction("剪切", Icons.Filled.ContentCut) { vm.toClip(p, es, move = true) })
                 }
+                // ========== 新增：查看（内置查看器）==========
+                if (single != null && !single.isDir) {
+                    val isImage = Kinds.of(single) == Kind.IMAGE
+                    val isText = Kinds.of(single).textual || (single.size in 0..64 * 1024 && Paths.extension(single.name).isEmpty())
+                    val isArchive = Paths.extension(single.name) in setOf("zip","apk", "apks", "xapk", "jar")
+                    val canInternalView = isImage || isText || isArchive
+                    if (canInternalView) {
+                        add(MenuAction("查看", Icons.Filled.RemoveRedEye) {
+                            vm.openFileInternalOnly(p, single)
+                            close()
+                        })
+                    }
+                }
+                // ===========================================
                 add(MenuAction("删除", Icons.Filled.Delete) { show(Dlg.Delete(p, es)) })
                 add(MenuAction("重命名", Icons.Filled.DriveFileRenameOutline, single != null) { show(Dlg.Rename(p, single!!)) })
                 add(MenuAction("创建副本", Icons.Filled.ControlPointDuplicate) { vm.transfer(p, es, move = false, toSamePane = true) })

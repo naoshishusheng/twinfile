@@ -71,7 +71,12 @@ object Kinds {
     private val image = setOf("jpg", "jpeg", "png", "gif", "webp", "bmp", "heic", "heif", "avif", "ico")
     private val video = setOf("mp4", "mkv", "webm", "avi", "mov", "3gp", "flv", "ts", "m4v", "wmv", "rmvb")
     private val audio = setOf("mp3", "flac", "wav", "ogg", "m4a", "aac", "opus", "wma", "amr", "ape", "mid")
-    private val archive = setOf("zip", "rar", "7z", "tar", "gz", "bz2", "xz", "apks", "xapk", "zst", "jar", "tgz", "iso")
+    private val app = setOf("apk", "apks", "xapk")
+    private val archive = setOf("zip", "rar", "7z", "tar", "gz", "bz2", "xz", "zst", "jar", "tgz", "iso")
+    private val archiveCanBeViewed = setOf("zip", "jar")
+    private val archiveCanNotBeViewed = setOf("7z", "tar", "gz", "bz2", "xz", "zst", "tgz")
+    private val archiveCanBeDecompressed = archiveCanBeViewed + archiveCanNotBeViewed
+    private val canBeDecompressed = archiveCanBeDecompressed + app
     private val doc = setOf("doc", "docx", "odt", "rtf", "wps", "pages")
     private val sheet = setOf("xls", "xlsx", "ods", "et", "numbers")
     private val slide = setOf("ppt", "pptx", "odp", "dps", "key")
@@ -89,7 +94,7 @@ object Kinds {
         in image -> Kind.IMAGE
         in video -> Kind.VIDEO
         in audio -> Kind.AUDIO
-        "apk" -> Kind.APK
+        in app -> Kind.APK
         in archive -> Kind.ARCHIVE
         "pdf" -> Kind.PDF
         in doc -> Kind.DOC

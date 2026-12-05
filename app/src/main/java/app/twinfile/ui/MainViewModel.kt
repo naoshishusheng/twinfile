@@ -405,17 +405,65 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val path = Paths.join(pane.path, e.pathName)
         val local = pane.source === app.local
         if (local) prefs.addRecent("local", path, false)
+
+        val mime = Opener.mime(e.name)
+        val key = Opener.defaultKey(File(path), mime)
+        val useSystemDirect = prefs.useSystemDefaultOpener
+        val hasSavedDefault = prefs.openers.containsKey(key)
+
+        val isImage = Kinds.of(e) == Kind.IMAGE
+        val isText = Kinds.of(e).textual || (e.size in 0..64 * 1024 && Paths.extension(e.name).isEmpty())
+        val isArchive = Paths.extension(e.name) in ARCHIVES
+
         when {
-            Kinds.of(e) == Kind.IMAGE -> {
+            // 开关打开：全部交给外部流程
+            useSystemDirect -> {
+                withLocalCopy(pane, e, external)
+            }
+            // 属于这三类，并且已经设置了默认 App → 走外部
+            (isImage || isText || isArchive) && hasSavedDefault -> {
+                withLocalCopy(pane, e, external)
+            }
+            isImage -> {
                 val images = pane.visible.filter { !it.isDir && Kinds.of(it) == Kind.IMAGE }
                 viewer = Viewer.Images(pane.source, pane.path, images, images.indexOfFirst { it.pathName == e.pathName }.coerceAtLeast(0))
             }
-            Kinds.of(e).textual || (e.size in 0..64 * 1024 && Paths.extension(e.name).isEmpty()) ->
+            isText -> {
                 viewer = Viewer.Text(pane.source, path, e)
-            Paths.extension(e.name) in ARCHIVES -> withLocalCopy(pane, e) { openArchive(pane, it) }
-            else -> withLocalCopy(pane, e, external)
+            }
+            isArchive -> {
+                withLocalCopy(pane, e) { openArchive(pane, it) }
+            }
+            else -> {
+                withLocalCopy(pane, e, external)
+            }
         }
     }
+    /** 强制内置查看，无视 useSystemDefaultOpener、无视 openers 默认 App，给长按「查看」菜单调用 */
+    fun openFileInternalOnly(pane: PaneState, e: FEntry) {
+        focus = pane.index
+        val path = Paths.join(pane.path, e.pathName)
+        val local = pane.source === app.local
+        if (local) prefs.addRecent("local", path, false)
+
+        val isImage = Kinds.of(e) == Kind.IMAGE
+        val isText = Kinds.of(e).textual || (e.size in 0..64 * 1024 && Paths.extension(e.name).isEmpty())
+        val isArchive = Paths.extension(e.name) in ARCHIVES
+
+        when {
+            isImage -> {
+                val images = pane.visible.filter { !it.isDir && Kinds.of(it) == Kind.IMAGE }
+                viewer = Viewer.Images(pane.source, pane.path, images, images.indexOfFirst { it.pathName == e.pathName }.coerceAtLeast(0))
+            }
+            isText -> {
+                viewer = Viewer.Text(pane.source, path, e)
+            }
+            isArchive -> {
+                withLocalCopy(pane, e) { openArchive(pane, it) }
+            }
+        }
+    }
+
 
     /** Runs [block] with a local file for [e], downloading remote files to the cache first. */
     fun withLocalCopy(pane: PaneState, e: FEntry, block: (File) -> Unit) {
@@ -783,7 +831,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private companion object {
-        val ARCHIVES = setOf("zip", "apks", "xapk", "jar")
+        val ARCHIVES = setOf("zip", "apk", "apks", "xapk", "jar")
         val VOLUME = Regex("""^/storage/(emulated/\d+|[^/]+)(/.*)?$""")
         const val SHIZUKU_REQUEST = 7
     }
