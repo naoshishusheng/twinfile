@@ -26,7 +26,7 @@ android {
         minSdk = 26
         targetSdk = 36
         versionCode = 9
-        versionName = "0.6.0-fork.1"
+        versionName = "0.6.0-fork.2"
         buildConfigField("String", "MICROSOFT_CLIENT_ID", "\"${providers.gradleProperty("twinfile.microsoftClientId").orNull ?: System.getenv("TWINFILE_MICROSOFT_CLIENT_ID") ?: ""}\"")
         buildConfigField("boolean", "GOOGLE_DRIVE_ENABLED", (providers.gradleProperty("twinfile.googleDriveEnabled").orNull ?: System.getenv("TWINFILE_GOOGLE_DRIVE_ENABLED") ?: "false").toBoolean().toString())
         buildConfigField("String", "GOOGLE_ANDROID_CLIENT_ID", "\"${providers.gradleProperty("twinfile.googleAndroidClientId").orNull ?: System.getenv("TWINFILE_GOOGLE_ANDROID_CLIENT_ID") ?: ""}\"")
