@@ -250,13 +250,21 @@ fun OpenWithDialog(req: OpenRequest, setDefault: (String, ComponentName) -> Unit
             }
         },
         text = {
-            Column {
+            Column(Modifier.fillMaxWidth()) {
                 when (val list = apps) {
-                    null -> Box(Modifier.fillMaxWidth().height(120.dp), contentAlignment = Alignment.Center) { Text("正在查找应用…") }
+                    null -> Box(Modifier.fillMaxWidth().height(120.dp), contentAlignment = Alignment.Center) {
+                        Text("正在查找应用…")
+                    }
                     else -> if (list.isEmpty()) {
                         Text("没有能打开这种文件的应用。点「类型」换一种方式打开。", color = LocalTwin.current.muted)
                     } else {
-                        LazyVerticalGrid(GridCells.Fixed(4), Modifier.heightIn(max = 360.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        LazyVerticalGrid(
+                            GridCells.Fixed(4),
+                            Modifier
+                                .weight(1f, fill = false)
+                                .heightIn(max = 320.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
                             items(list, key = { it.component.flattenToString() }) { c ->
                                 Column(
                                     Modifier.clip(RoundedCornerShape(12.dp))
@@ -266,19 +274,30 @@ fun OpenWithDialog(req: OpenRequest, setDefault: (String, ComponentName) -> Unit
                                 ) {
                                     Image(c.icon, null, Modifier.size(44.dp))
                                     Spacer(Modifier.height(4.dp))
-                                    Text(c.label, fontSize = 11.sp, lineHeight = 13.sp, maxLines = 2, textAlign = TextAlign.Center,
-                                        overflow = TextOverflow.Ellipsis)
+                                    Text(
+                                        c.label, fontSize = 11.sp, lineHeight = 13.sp, maxLines = 2,
+                                        textAlign = TextAlign.Center, overflow = TextOverflow.Ellipsis
+                                    )
                                 }
                             }
                         }
                     }
                 }
+                Spacer(Modifier.height(0.dp))
                 if (mime == req.mime) {
-                    CheckRow(if (Paths.extension(req.file.name).isNotEmpty()) "始终用此应用打开 .${Paths.extension(req.file.name)}" else "始终用此应用打开此类型",
-                        always) { always = it }
+                    CheckRow(
+                        if (Paths.extension(req.file.name).isNotEmpty())
+                            "始终用此应用打开 .${Paths.extension(req.file.name)}"
+                        else
+                            "始终用此应用打开此类型",
+                        always
+                    ) { always = it }
                 } else {
-                    Text("按「${TYPES.firstOrNull { it.second == mime }?.first ?: mime}」打开，不会记住", fontSize = 12.sp,
-                        color = LocalTwin.current.muted, modifier = Modifier.padding(top = 8.dp))
+                    Text(
+                        "按「${TYPES.firstOrNull { it.second == mime }?.first ?: mime}」打开，不会记住",
+                        fontSize = 12.sp,
+                        color = LocalTwin.current.muted
+                    )
                 }
             }
         },

@@ -3,6 +3,7 @@ package app.twinfile.ui
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -38,6 +39,12 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.ui.platform.LocalConfiguration
 import app.twinfile.cloud.CloudAccount
 import app.twinfile.cloud.CloudProvider
 import app.twinfile.cloud.CloudLoginCancelled
@@ -214,6 +221,21 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
+    fun PageSafeWrap(content: @Composable () -> Unit) {
+        val config = LocalConfiguration.current
+        val isLandscape = config.orientation == Configuration.ORIENTATION_LANDSCAPE
+        Column(
+            Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .then(if (isLandscape) Modifier.windowInsetsPadding(WindowInsets.safeDrawing) else Modifier)
+        ) {
+            content()
+        }
+    }
+
+    @Composable
     private fun AppNav() {
         var screen by rememberSaveable { mutableStateOf(Screen.MAIN) }
         BackHandler(screen != Screen.MAIN) { screen = Screen.MAIN }
@@ -231,25 +253,33 @@ class MainActivity : ComponentActivity() {
                     null -> {}
                 }
             }
-            Screen.TRASH -> TrashScreen(vm, back)
-            Screen.SETTINGS -> SettingsScreen(vm, back)
-            Screen.APPS -> AppsScreen(vm, back) { f ->
-                // Show the extracted file highlighted in the active pane.
-                screen = Screen.MAIN
-                vm.openBookmark(vm.active, "local", f.path, isDir = false)
-                vm.say("已提取到 ${f.parent}")
+            Screen.TRASH -> PageSafeWrap { TrashScreen(vm, back) }
+            Screen.SETTINGS -> PageSafeWrap { SettingsScreen(vm, back) }
+            Screen.APPS -> PageSafeWrap {
+                AppsScreen(vm, back) { f ->
+                    // Show the extracted file highlighted in the active pane.
+                    screen = Screen.MAIN
+                    vm.openBookmark(vm.active, "local", f.path, isDir = false)
+                    vm.say("已提取到 ${f.parent}")
+                }
             }
-            Screen.NETWORK -> NetworkScreen(vm, back) { c ->
-                screen = Screen.MAIN
-                vm.openSource(vm.active, c.sourceId)
+            Screen.NETWORK -> PageSafeWrap {
+                NetworkScreen(vm, back) { c ->
+                    screen = Screen.MAIN
+                    vm.openSource(vm.active, c.sourceId)
+                }
             }
-            Screen.CLOUD -> CloudScreen(vm, back, ::connectCloud) { account ->
-                screen = Screen.MAIN
-                vm.openSource(vm.active, account.sourceId)
+            Screen.CLOUD -> PageSafeWrap {
+                CloudScreen(vm, back, ::connectCloud) { account ->
+                    screen = Screen.MAIN
+                    vm.openSource(vm.active, account.sourceId)
+                }
             }
-            Screen.PC -> PcScreen(vm, back) { pc ->
-                screen = Screen.MAIN
-                vm.openSource(vm.active, pc.sourceId)
+            Screen.PC -> PageSafeWrap {
+                PcScreen(vm, back) { pc ->
+                    screen = Screen.MAIN
+                    vm.openSource(vm.active, pc.sourceId)
+                }
             }
         }
         vm.openRequest?.let { req ->
