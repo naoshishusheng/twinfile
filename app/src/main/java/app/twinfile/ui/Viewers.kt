@@ -74,6 +74,8 @@ import java.nio.ByteBuffer
 import java.nio.charset.CharacterCodingException
 import java.nio.charset.Charset
 import java.nio.charset.CodingErrorAction
+import androidx.compose.foundation.layout.safeDrawingPadding
+
 
 /** What the full-screen viewer shows. */
 sealed interface Viewer {
@@ -99,7 +101,7 @@ fun ImageViewer(v: Viewer.Images, close: () -> Unit, share: (File) -> Unit, open
             val e = v.items[pager.currentPage]
             val isLocal = v.source.id == "local"
             Row(
-                Modifier.fillMaxWidth().background(Color(0x99000000)).statusBarsPadding().padding(4.dp),
+                Modifier.fillMaxWidth().background(Color(0x99000000)).safeDrawingPadding().padding(4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 IconButton(close) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回", tint = Color.White) }
@@ -248,7 +250,7 @@ fun TextViewer(v: Viewer.Text, close: () -> Unit, openExternal: (() -> Unit)?, o
         }
     }
 
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding().navigationBarsPadding().imePadding()) {
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding().imePadding()) {
         Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton({ if (dirty) askSave = true else if (editing != null) editing = null else close() }) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回")
