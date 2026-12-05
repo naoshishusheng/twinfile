@@ -266,10 +266,14 @@ fun DialogHost(vm: MainViewModel, d: Dlg, close: () -> Unit, show: (Dlg) -> Unit
             val actions = buildList {
                 d.locate?.let { locate -> add(MenuAction("定位所在位置", Icons.Filled.MyLocation) { locate() }) }
                 if (vm.prefs.dualPane) {
-                    add(MenuAction("复制 →", Icons.Filled.ContentCopy, !otherSame) { vm.transfer(p, es, move = false) })
-                    add(MenuAction("移动 →", Icons.AutoMirrored.Filled.DriveFileMove, !otherSame) { vm.transfer(p, es, move = true) })
+                    val arrow = when (p) {
+                        vm.panes[0] -> " →"
+                        vm.panes[1] -> " ←"
+                        else -> ""
+                    }
+                    add(MenuAction("复制$arrow", Icons.Filled.ContentCopy, !otherSame) { vm.transfer(p, es, move = false) })
+                    add(MenuAction("移动$arrow", Icons.AutoMirrored.Filled.DriveFileMove, !otherSame) { vm.transfer(p, es, move = true) })
                 } else {
-                    // One pane: pick up the files, then paste them wherever the user goes.
                     add(MenuAction("复制", Icons.Filled.ContentCopy) { vm.toClip(p, es, move = false) })
                     add(MenuAction("剪切", Icons.Filled.ContentCut) { vm.toClip(p, es, move = true) })
                 }
@@ -277,7 +281,14 @@ fun DialogHost(vm: MainViewModel, d: Dlg, close: () -> Unit, show: (Dlg) -> Unit
                 add(MenuAction("重命名", Icons.Filled.DriveFileRenameOutline, single != null) { show(Dlg.Rename(p, single!!)) })
                 add(MenuAction("创建副本", Icons.Filled.ControlPointDuplicate) { vm.transfer(p, es, move = false, toSamePane = true) })
                 if (single != null && !single.isDir && app.twinfile.ops.Archive.format(single.name) != null) {
-                    if (vm.prefs.dualPane) add(MenuAction("解压 →", Icons.Filled.Unarchive, isLocal && !vm.other.recentView) { fileActions.extract(p, single, toOther = true) })
+                    if (vm.prefs.dualPane) {
+                        val arrow = when (p) {
+                            vm.panes[0] -> " →"
+                            vm.panes[1] -> " ←"
+                            else -> ""
+                        }
+                        add(MenuAction("解压$arrow", Icons.Filled.Unarchive, isLocal && !vm.other.recentView) { fileActions.extract(p, single, toOther = true) })
+                    }
                     add(MenuAction("解压到此处", Icons.Filled.Unarchive, isLocal) { fileActions.extract(p, single, toOther = false) })
                 }
                 add(MenuAction("压缩", Icons.Filled.Archive, isLocal) { show(Dlg.Compress(p, es)) })
