@@ -51,6 +51,9 @@ import app.twinfile.fs.Paths
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import android.provider.MediaStore
+import java.text.Collator
+import java.util.Locale
 
 /** A file waiting for the user to pick an app in [OpenWithDialog]. */
 data class OpenRequest(val file: File, val mime: String)
@@ -70,26 +73,90 @@ object Opener {
     fun uri(context: Context, file: File): Uri =
         FileProvider.getUriForFile(context, context.packageName + ".files", file)
 
-    fun viewIntent(context: Context, file: File, mime: String): Intent = Intent(Intent.ACTION_VIEW)
-        .setDataAndType(uri(context, file), mime)
-        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+    private fun getMediaStoreUri(context: Context, file: File, mime: String): Uri? {
+        val absPath = file.absolutePath
+        val projection = arrayOf(MediaStore.MediaColumns._ID)
+        val selection = "${MediaStore.MediaColumns.DATA} = ?"
+        val selectionArgs = arrayOf(absPath)
 
-    /** Key for the remembered default app: the extension, or the MIME type for files without one. */
-    fun defaultKey(file: File, mime: String) = Paths.extension(file.name).ifEmpty { mime }
+        val contentUri = when {
+            mime.startsWith("image/") -> MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+            mime.startsWith("video/") -> MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+            mime.startsWith("audio/") -> MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+            else -> return null
+        }
 
-    /** Apps that can view [mime], ours excluded. */
-    fun handlers(context: Context, file: File, mime: String): List<android.content.pm.ResolveInfo> {
-        val pm = context.packageManager
-        @Suppress("DEPRECATION")
-        val list = pm.queryIntentActivities(viewIntent(context, file, mime), PackageManager.MATCH_ALL)
-        return list.filter { it.activityInfo.packageName != context.packageName }
-            .distinctBy { it.activityInfo.packageName + "/" + it.activityInfo.name }
-            .sortedBy { it.loadLabel(pm).toString() }
+        return context.contentResolver.query(
+            contentUri,
+            projection,
+            selection,
+            selectionArgs,
+            null
+        )?.use { cursor ->
+            if (cursor.moveToFirst()) {
+                val id = cursor.getLong(0)
+                Uri.withAppendedPath(contentUri, id.toString())
+            } else null
+        }
     }
 
-    /** Starts [component] (or the system's choice when null). */
+    fun uriForTarget(context: Context, file: File, mime: String, targetPackage: String?): Uri {
+        val isMedia = mime.startsWith("image/")
+                || mime.startsWith("video/")
+                || mime.startsWith("audio/")
+
+        if (isMedia) {
+            val mediaUri = getMediaStoreUri(context, file, mime)
+            if (mediaUri != null) {
+                return mediaUri
+            }
+        }
+        // 媒体库查不到，回落 FileProvider
+        return uri(context, file)
+    }
+
+    fun viewIntent(context: Context, file: File, mime: String): Intent =
+        viewIntent(context, file, mime, targetPackage = null)
+
+    fun viewIntent(context: Context, file: File, mime: String, targetPackage: String?): Intent {
+        val useUri = uriForTarget(context, file, mime, targetPackage)
+        return Intent(Intent.ACTION_VIEW)
+            .setDataAndType(useUri, mime)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+    }
+
+    fun defaultKey(file: File, mime: String) = Paths.extension(file.name).ifEmpty { mime }
+
+    fun handlers(context: Context, file: File, mime: String): List<android.content.pm.ResolveInfo> {
+        val pm = context.packageManager
+        val collator = Collator.getInstance(Locale.CHINA)
+        val lastComp = getLastHandler(context, mime)
+
+        @Suppress("DEPRECATION")
+        val list = pm.queryIntentActivities(viewIntent(context, file, mime), PackageManager.MATCH_ALL)
+        val filtered = list.filter { it.activityInfo.packageName != context.packageName }
+            .distinctBy { it.activityInfo.packageName + "/" + it.activityInfo.name }
+
+        return filtered.sortedWith { a, b ->
+            val compA = ComponentName(a.activityInfo.packageName, a.activityInfo.name)
+            val compB = ComponentName(b.activityInfo.packageName, b.activityInfo.name)
+
+            val aIsLast = compA == lastComp
+            val bIsLast = compB == lastComp
+
+            if (aIsLast && !bIsLast) return@sortedWith -1
+            if (!aIsLast && bIsLast) return@sortedWith 1
+
+            // 其余拼音排序
+            val nameA = a.loadLabel(pm).toString()
+            val nameB = b.loadLabel(pm).toString()
+            collator.compare(nameA, nameB)
+        }
+    }
+
     fun launch(context: Context, file: File, mime: String, component: ComponentName?): Boolean {
-        val i = viewIntent(context, file, mime).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val targetPkg = component?.packageName
+        val i = viewIntent(context, file, mime, targetPkg).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         if (component != null) i.component = component
         return try {
             context.startActivity(i)
@@ -113,6 +180,23 @@ object Opener {
         i.type = types.singleOrNull() ?: "*/*"
         i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         context.startActivity(Intent.createChooser(i, "分享").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
+    private const val PREF_LAST_HANDLER = "last_handler"
+
+    private fun lastHandlerKey(mime: String): String = "last_handler_$mime"
+
+    fun saveLastHandler(context: Context, mime: String, component: ComponentName) {
+        context.getSharedPreferences(PREF_LAST_HANDLER, Context.MODE_PRIVATE)
+            .edit()
+            .putString(lastHandlerKey(mime), component.flattenToString())
+            .apply()
+    }
+
+    fun getLastHandler(context: Context, mime: String): ComponentName? {
+        val str = context.getSharedPreferences(PREF_LAST_HANDLER, Context.MODE_PRIVATE)
+            .getString(lastHandlerKey(mime), null) ?: return null
+        return ComponentName.unflattenFromString(str)
     }
 }
 
@@ -151,8 +235,9 @@ fun OpenWithDialog(req: OpenRequest, setDefault: (String, ComponentName) -> Unit
     }
     val key = Opener.defaultKey(req.file, mime)
     fun pick(c: AppChoice, remember: Boolean) {
-        // Only the file's own type can become a default; a 「类型」 override is one-off.
         if (remember && mime == req.mime) setDefault(key, c.component)
+        // 新增：保存本次作为“最近打开”
+        Opener.saveLastHandler(context, mime, c.component)
         if (!Opener.launch(context, req.file, mime, c.component)) Opener.launch(context, req.file, mime, null)
         close()
     }
