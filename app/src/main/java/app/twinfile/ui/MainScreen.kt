@@ -139,7 +139,7 @@ fun MainScreen(vm: MainViewModel, navigate: (Screen) -> Unit, openFile: (PaneSta
     BackHandler(drawer.isOpen) { scope.launch { drawer.close() } }
     BackHandler(!drawer.isOpen && active.selecting) { vm.clearSelection(active) }
     BackHandler(!drawer.isOpen && !active.selecting && active.filter.isNotEmpty()) { active.filter = "" }
-    BackHandler(!drawer.isOpen && !active.recentView && !active.selecting && active.filter.isEmpty() && vm.canGoUp(active)) { vm.up(active) }
+    BackHandler(!drawer.isOpen && !active.recentView && !active.selecting && active.filter.isEmpty() && vm.canGoUp(active) && vm.viewer == null) { vm.up(active) }
 
     BackHandler(!drawer.isOpen && active.recentView) { active.recentView = false }
 
