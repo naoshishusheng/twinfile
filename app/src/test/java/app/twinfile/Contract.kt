@@ -37,9 +37,9 @@ fun runContract(s: FileSource, root: String, tmp: TemporaryFolder) {
         File(this, "up/deep/x.bin").writeBytes(ByteArray(300_000) { (it % 251).toByte() })
         File(this, "up/y.txt").writeText("why")
     }
-    Transfer(local, listOf("${src.path}/up"), s, d, move = false) { null }.run()
+    val _ = Transfer(local, listOf("${src.path}/up"), s, d, move = false) { null }.run()
     val back = tmp.newFolder()
-    Transfer(s, listOf(Paths.join(d, "up")), local, back.path, move = false) { null }.run()
+    val _ = Transfer(s, listOf(Paths.join(d, "up")), local, back.path, move = false) { null }.run()
     assertTrue(File(src, "up/deep/x.bin").readBytes().contentEquals(File(back, "up/deep/x.bin").readBytes()))
     assertEquals("why", File(back, "up/y.txt").readText())
 

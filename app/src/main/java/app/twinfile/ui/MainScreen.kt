@@ -346,7 +346,11 @@ private fun TopBar(vm: MainViewModel, onMenu: () -> Unit, show: (Dlg) -> Unit, n
                 fun item(label: String, action: () -> Unit) = @Composable {
                     DropdownMenuItem({ Text(label) }, { menu = false; action() })
                 }
-                item("刷新") { vm.refreshAll() }()
+                item("刷新") {
+                    vm.clearHighlight(vm.active)
+                    vm.clearHighlight(vm.other)
+                    vm.refreshAll()
+                }()
                 if (!pane.recentView) {
                     item("全选") { vm.selectAll(pane) }()
                     item("过滤") { show(Dlg.Filter(pane)) }()

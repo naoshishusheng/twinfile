@@ -50,19 +50,34 @@ class Transfer(
         !stats.cancelled
     }
 
-    fun run() {
+    fun run(): Set<String> {
+        val createdTopNames = mutableSetOf<String>()
+
         if (same) {
             for (p in paths) {
                 if (src.isInside(dstDir, p)) throw FsException("不能把文件夹复制或移动到它自己里面：${src.label(p)}")
             }
         }
-        if (same && move && Cap.SERVER_MOVE in src.caps && paths.all { Paths.parent(it) == dstDir }) return
+
+        // 同源服务器移动，目标就是 dstDir，顶层名称不变
+        if (same && move && Cap.SERVER_MOVE in src.caps && paths.all { Paths.parent(it) == dstDir }) {
+            for (p in paths) {
+                val e = src.stat(p) ?: continue
+                createdTopNames.add(e.name)
+            }
+            return createdTopNames
+        }
+
         measure()
         for (p in paths) {
             checkCancel()
             val e = src.stat(p) ?: throw FsException("文件不存在：$p")
-            transferOne(p, e, dstDir)
+            val finalName = transferOne(p, e, dstDir)
+            if (finalName != null) {
+                createdTopNames.add(finalName)
+            }
         }
+        return createdTopNames
     }
 
     private fun measure() {
@@ -87,15 +102,17 @@ class Transfer(
         }
     }
 
-    /** Places [path] inside [toDir]; returns false when the item was skipped. */
-    private fun transferOne(path: String, e: FEntry, toDir: String): Boolean {
+    /**
+     * 返回 null = skip；返回字符串 = 成功落地，值是目标最终名称
+     */
+    private fun transferOne(path: String, e: FEntry, toDir: String): String? {
         if (e.name.isEmpty() || e.name in setOf(".", "..") || '/' in e.name || '\\' in e.name || '\u0000' in e.name)
             throw FsException("目标文件系统不支持此文件名：${e.name}")
         var name = e.name
         var target = dst.newPath(toDir, name)
         if (same && (Paths.parent(path) == toDir || src.sameFile(path, target))) {
             // Copy onto itself: always keep both.
-            if (move) return false
+            if (move) return null
             name = Paths.freeName(name, e.isDir) { dst.exists(dst.newPath(toDir, it)) }
             target = dst.newPath(toDir, name)
         }
@@ -104,14 +121,18 @@ class Transfer(
             when (resolve(Conflict(name, e.isDir, existing))) {
                 Resolution.SKIP -> {
                     skip(path, e)
-                    return false
+                    return null
                 }
                 Resolution.RENAME -> {
                     name = Paths.freeName(name, e.isDir) { dst.exists(dst.newPath(toDir, it)) }
                     target = dst.newPath(toDir, name)
                 }
                 Resolution.OVERWRITE -> {
-                    if (e.isDir && existing.isDir) return merge(path, target)
+                    if (e.isDir && existing.isDir) {
+                        merge(path, target)
+                        // 目录合并：顶层文件夹也标记为变更，参与高亮
+                        return name
+                    }
                     dst.delete(target)
                 }
             }
@@ -120,7 +141,7 @@ class Transfer(
             try {
                 src.move(path, target)
                 stats.doneFiles++
-                return true
+                return name
             } catch (_: IOException) {
                 // Different volumes: fall through to copy + delete.
             }
@@ -130,32 +151,31 @@ class Transfer(
             src.copy(path, target, progress)
             if (move) src.delete(path)
             stats.doneFiles++
-            return true
+            return name
         }
         if (e.isDir) {
             dst.mkdir(target)
             var all = true
             for (c in src.list(path)) {
                 checkCancel()
-                if (!transferOne(Paths.join(path, c.pathName), c, target)) all = false
+                if (transferOne(Paths.join(path, c.pathName), c, target) == null) all = false
             }
             if (keepMtime && Cap.MTIME in dst.caps) dst.setMtime(target, e.mtime)
             if (move && all) src.delete(path)
-            return all
+            return name
         }
         stream(path, e, target)
         if (move) src.delete(path)
-        return true
+        return name
     }
 
-    private fun merge(path: String, target: String): Boolean {
+    private fun merge(path: String, target: String) {
         var all = true
         for (c in src.list(path)) {
             checkCancel()
-            if (!transferOne(Paths.join(path, c.pathName), c, target)) all = false
+            if (transferOne(Paths.join(path, c.pathName), c, target) == null) all = false
         }
         if (move && all) src.delete(path)
-        return all
     }
 
     private fun stream(path: String, e: FEntry, target: String) {

@@ -66,10 +66,10 @@ class CloudSourceTest {
         assertTrue(runCatching { s.stat("/same.txt") }.exceptionOrNull() is FsException)
         val out = tmp.newFolder()
         val local = LocalSource({ listOf(Root("tmp", tmp.root.path)) })
-        Transfer(s, entries.map { "/${it.pathName}" }, local, out.path, false) { Resolution.RENAME to true }.run()
+        val _ =Transfer(s, entries.map { "/${it.pathName}" }, local, out.path, false) { Resolution.RENAME to true }.run()
         assertEquals("first", File(out, "same.txt").readText())
         assertEquals("second", File(out, "same (1).txt").readText())
-        Transfer(s, entries.map { "/${it.pathName}" }, s, "/", false) { Resolution.OVERWRITE to true }.run()
+        val _ =Transfer(s, entries.map { "/${it.pathName}" }, s, "/", false) { Resolution.OVERWRITE to true }.run()
         assertEquals(4, s.list("/").size)
         assertEquals("first", s.openRead("/${entries[0].pathName}").use { String(it.readBytes()) })
         assertEquals("second", s.openRead("/${entries[1].pathName}").use { String(it.readBytes()) })
@@ -105,7 +105,7 @@ class CloudSourceTest {
                 }
             }
         }
-        assertTrue(runCatching { Transfer(failing, listOf(file.path), s, "/", false) { null }.run() }.isFailure)
+        assertTrue(runCatching { val _ = Transfer(failing, listOf(file.path), s, "/", false) { null }.run() }.isFailure)
         assertEquals(0, api.uploads)
         assertTrue(s.list("/").isEmpty())
         assertTrue(File(s.cacheDir, "uploads").listFiles()!!.isEmpty())
@@ -134,7 +134,7 @@ class CloudSourceTest {
         val renamed = s.rename(old, "renamed")
         val destination = "$renamed/${CloudPaths.segment(child)}"
         assertTrue(s.isInside(destination, old))
-        assertTrue(runCatching { Transfer(s, listOf(old), s, destination, true) { null }.run() }.exceptionOrNull() is FsException)
+        assertTrue(runCatching { val _ = Transfer(s, listOf(old), s, destination, true) { null }.run() }.exceptionOrNull() is FsException)
         assertEquals(0, api.uploads)
         assertEquals("root", api.parents[folder.id])
     }
@@ -178,7 +178,7 @@ class CloudSourceTest {
         val deceptiveName = CloudPaths.segment(victim)
         val localFile = File(tmp.newFolder(), deceptiveName).apply { writeText("copied data") }
         val local = LocalSource({ listOf(Root("tmp", tmp.root.path)) })
-        Transfer(local, listOf(localFile.path), s, "/", false) { Resolution.OVERWRITE to true }.run()
+        val _ = Transfer(local, listOf(localFile.path), s, "/", false) { Resolution.OVERWRITE to true }.run()
         assertEquals("original", String(api.content[victim.id] ?: byteArrayOf()))
         assertEquals(setOf("keep.txt", deceptiveName), api.children("root").map { it.name }.toSet())
     }
@@ -191,7 +191,7 @@ class CloudSourceTest {
         val outside = File(folder.parentFile, "outside.txt").apply { writeText("original") }
         val local = LocalSource({ listOf(Root("tmp", tmp.root.path)) })
         assertTrue(runCatching {
-            Transfer(s, listOf("/${CloudPaths.segment(item)}"), local, folder.path, false) { Resolution.OVERWRITE to true }.run()
+            val _ = Transfer(s, listOf("/${CloudPaths.segment(item)}"), local, folder.path, false) { Resolution.OVERWRITE to true }.run()
         }.exceptionOrNull() is FsException)
         assertEquals("original", outside.readText())
         assertTrue(folder.listFiles()!!.isEmpty())

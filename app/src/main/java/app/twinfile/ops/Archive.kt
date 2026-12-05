@@ -25,6 +25,12 @@ enum class ArchiveFormat(val label: String, val suffix: String) {
 
 /** Local archives. Extraction is staged and published as one non-overwriting directory. */
 object Archive {
+
+    class ExtractResult(
+        val output: File,
+        val topNames: Set<String>
+    )
+
     fun format(name: String): ArchiveFormat? = when {
         name.endsWith(".tar.gz", true) || name.endsWith(".tgz", true) -> ArchiveFormat.TAR_GZ
         name.endsWith(".tar", true) -> ArchiveFormat.TAR
@@ -71,7 +77,7 @@ object Archive {
         } catch (e: Exception) { out.delete(); throw e }
     }
 
-    fun extract(file: File, dstDir: File, stats: TransferStats, password: CharArray? = null): File {
+    fun extract(file: File, dstDir: File, stats: TransferStats, password: CharArray? = null): ExtractResult {
         val format = format(file.name) ?: throw FsException("不支持此压缩格式")
         val suffix = when {
             file.name.endsWith(".tgz", true) -> ".tgz"
@@ -103,16 +109,15 @@ object Archive {
             }
             checkCancelled(stats)
             val children = root.listFiles() ?: throw FsException("无法读取解压目录")
-            // Keep a sole archive-owned folder, otherwise contain all loose entries in the
-            // archive's own name. Never strip meaningful nested folders inside that folder.
             val content = children.singleOrNull()?.takeIf { it.isDirectory } ?: root
             val name = if (content === root) base else content.name
             val output = File(parent, Paths.freeName(name, true) { File(parent, it).exists() })
             if (output.canonicalFile.parentFile != parent) throw FsException("解压目标无效")
-            // No REPLACE_EXISTING: a concurrent destination creation must fail, not overwrite.
             Files.move(content.toPath(), output.toPath())
             if (content !== root) root.delete()
-            return output
+
+            // 重点：最终输出只有这一项，高亮它
+            return ExtractResult(output = output, topNames = setOf(output.name))
         } catch (e: Exception) {
             if (root.canonicalFile.parentFile == parent) root.deleteRecursively()
             stats.totalBytes = totals.first; stats.totalFiles = totals.second
@@ -133,6 +138,36 @@ object Archive {
             return zip
         } catch (e: Exception) { zip.close(); throw e }
     }
+
+    fun peekTopEntries(file: File, stats: TransferStats, password: CharArray? = null): Set<String> {
+        val format = format(file.name) ?: throw FsException("不支持此压缩格式")
+        val topNames = mutableSetOf<String>()
+
+        fun collectTop(name: String) {
+            val trimmed = name.trimEnd('/')
+            val first = trimmed.split("/").first()
+            topNames.add(first)
+        }
+
+        if (format == ArchiveFormat.ZIP) {
+            openZip(file, password).use { zip ->
+                for (entry in zip.fileHeaders) {
+                    collectTop(entry.fileName)
+                }
+            }
+        } else {
+            // ExtraArchives.extract 已经改成返回 Set<String>
+            val tempRoot = Files.createTempDirectory("peek-archive-").toFile()
+            try {
+                val set = ExtraArchives.extract(file, tempRoot, format, stats, password)
+                topNames.addAll(set)
+            } finally {
+                tempRoot.deleteRecursively()
+            }
+        }
+        return topNames
+    }
+
 
     internal fun checkCancelled(stats: TransferStats) { if (stats.cancelled) throw CancelledException() }
     internal fun mkdir(dir: File) {

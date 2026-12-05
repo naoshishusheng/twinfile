@@ -320,26 +320,50 @@ class MainActivity : ComponentActivity() {
 
         override fun compress(pane: PaneState, entries: List<FEntry>, name: String, format: ArchiveFormat, password: CharArray?) {
             val n = name.trim()
-            if (n.isEmpty() || '/' in n || '\\' in n) { password?.fill('\u0000'); return vm.say("名称无效") }
+            if (n.isEmpty() || '/' in n || '\\' in n) {
+                password?.fill('\u0000')
+                return vm.say("名称无效")
+            }
             val dir = pane.path
             val files = entries.map { localFile(pane, it) }
             pane.selected = emptySet()
+            val createdNames = setOf(n)
             Ops.start("压缩为 $n", { job ->
-                try { Archive.compress(files, File(dir, n), job.stats, format, password) }
-                finally { password?.fill('\u0000') }
+                try {
+                    Archive.compress(files, File(dir, n), job.stats, format, password)
+                } finally {
+                    password?.fill('\u0000')
+                }
             }) {
-                runOnUiThread { vm.refreshShowing(vm.app.local, dir) }
+                runOnUiThread {
+                    vm.refreshShowing(vm.app.local, dir)
+                    vm.onArchiveFinished(pane, createdNames)
+                }
             }
         }
 
         override fun extract(pane: PaneState, e: FEntry, toOther: Boolean) {
-            if (toOther && vm.other.recentView) { vm.say("请先在目标栏打开文件夹"); return }
+            if (toOther && vm.other.recentView) {
+                vm.say("请先在目标栏打开文件夹")
+                return
+            }
             val zip = localFile(pane, e)
-            val target = if (toOther && vm.other.source === vm.app.local) vm.other.path else pane.path
-            Ops.start("智能解压 ${e.name}", { job ->
-                job.passwords.run(zip, { job.stats.cancelled }) { password -> Archive.extract(zip, File(target), job.stats, password) }
+            val targetPane = if (toOther && vm.other.source === vm.app.local) vm.other else pane
+            val targetPath = targetPane.path
+            val destFile = File(targetPath)
+
+            var topNames: Set<String> = emptySet()
+
+            Ops.start("解压 ${e.name}", { job ->
+                job.passwords.run(zip, { job.stats.cancelled }) { password ->
+                    val res = Archive.extract(zip, destFile, job.stats, password)
+                    topNames = res.topNames
+                }
             }) {
-                runOnUiThread { vm.refreshShowing(vm.app.local, target) }
+                runOnUiThread {
+                    vm.refreshShowing(targetPane.source, targetPath)
+                    vm.onArchiveFinished(targetPane, topNames)
+                }
             }
         }
     }

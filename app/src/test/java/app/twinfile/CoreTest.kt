@@ -64,19 +64,19 @@ class CoreTest {
         val src = tmp.newFolder("src").also(::tree)
         val dst = tmp.newFolder("dst")
         val s = local()
-        Transfer(s, listOf("${src.path}/d", "${src.path}/top.txt"), s, dst.path, move = false) { null }.run()
+        val _ = Transfer(s, listOf("${src.path}/d", "${src.path}/top.txt"), s, dst.path, move = false) { null }.run()
         assertEquals("two", File(dst, "d/sub/two.txt").readText())
         assertEquals("top", File(dst, "top.txt").readText())
 
         // Same names again: keep both.
         val stats = TransferStats()
-        Transfer(s, listOf("${src.path}/top.txt"), s, dst.path, false, true, stats) { Resolution.RENAME to true }.run()
+        val _ = Transfer(s, listOf("${src.path}/top.txt"), s, dst.path, false, true, stats) { Resolution.RENAME to true }.run()
         assertEquals("top", File(dst, "top (1).txt").readText())
 
         // Overwrite merges folders.
         File(src, "d/new.txt").writeText("new")
         File(src, "d/one.txt").writeText("ONE")
-        Transfer(s, listOf("${src.path}/d"), s, dst.path, move = false) { Resolution.OVERWRITE to true }.run()
+        val _ = Transfer(s, listOf("${src.path}/d"), s, dst.path, move = false) { Resolution.OVERWRITE to true }.run()
         assertEquals("ONE", File(dst, "d/one.txt").readText())
         assertEquals("new", File(dst, "d/new.txt").readText())
         assertEquals("two", File(dst, "d/sub/two.txt").readText())
@@ -85,14 +85,14 @@ class CoreTest {
     @Test fun copyIntoItselfFails() {
         val src = tmp.newFolder("src").also(::tree)
         val s = local()
-        val r = runCatching { Transfer(s, listOf("${src.path}/d"), s, "${src.path}/d/sub", move = false) { null }.run() }
+        val r = runCatching { val _ = Transfer(s, listOf("${src.path}/d"), s, "${src.path}/d/sub", move = false) { null }.run() }
         assertTrue(r.isFailure)
     }
 
     @Test fun duplicateInSameFolder() {
         val src = tmp.newFolder("src").also(::tree)
         val s = local()
-        Transfer(s, listOf("${src.path}/top.txt"), s, src.path, move = false) { null }.run()
+        val _ = Transfer(s, listOf("${src.path}/top.txt"), s, src.path, move = false) { null }.run()
         assertEquals("top", File(src, "top (1).txt").readText())
     }
 
@@ -101,7 +101,7 @@ class CoreTest {
         val dst = tmp.newFolder("dst")
         File(dst, "top.txt").writeText("old")
         val s = local()
-        Transfer(s, listOf("${src.path}/top.txt", "${src.path}/d"), s, dst.path, move = true) { Resolution.SKIP to false }.run()
+        val _ = Transfer(s, listOf("${src.path}/top.txt", "${src.path}/d"), s, dst.path, move = true) { Resolution.SKIP to false }.run()
         assertTrue(File(src, "top.txt").exists())
         assertEquals("old", File(dst, "top.txt").readText())
         assertFalse(File(src, "d").exists())

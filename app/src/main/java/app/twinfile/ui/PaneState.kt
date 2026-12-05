@@ -54,6 +54,9 @@ class PaneState(val index: Int, source: FileSource, private val showHidden: () -
     val canBack get() = historyVersion >= 0 && back.isNotEmpty()
     val canForward get() = historyVersion >= 0 && forward.isNotEmpty()
 
+    var highlightSet by mutableStateOf<Set<String>>(emptySet())
+    var highlightTick by mutableIntStateOf(0)
+
     val visible by derivedStateOf {
         val hidden = showHidden()
         val f = filter.trim()

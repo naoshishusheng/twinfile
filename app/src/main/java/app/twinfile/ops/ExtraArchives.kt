@@ -50,7 +50,15 @@ internal object ExtraArchives {
         }
     }
 
-    fun extract(file: File, root: File, format: ArchiveFormat, stats: TransferStats, password: CharArray?) {
+    fun extract(file: File, root: File, format: ArchiveFormat, stats: TransferStats, password: CharArray?): Set<String> {
+        val topNames = mutableSetOf<String>()
+
+        fun collectTop(name: String) {
+            val trimmed = name.trimEnd('/')
+            val first = trimmed.split("/").first()
+            topNames.add(first)
+        }
+
         if (format == ArchiveFormat.SEVEN_Z) {
             try {
                 SevenZFile.builder().setFile(file).setPassword(password)
@@ -58,8 +66,14 @@ internal object ExtraArchives {
                         while (true) {
                             Archive.checkCancelled(stats)
                             val entry = zip.nextEntry ?: break
-                            val target = Archive.target(root, entry.name ?: throw FsException("7z 条目缺少名称"), entry.isDirectory)
-                            if (entry.isDirectory) { Archive.mkdir(target); continue }
+                            val entryName = entry.name ?: throw FsException("7z 条目缺少名称")
+                            collectTop(entryName)
+
+                            val target = Archive.target(root, entryName, entry.isDirectory)
+                            if (entry.isDirectory) {
+                                Archive.mkdir(target)
+                                continue
+                            }
                             if (entry.isAntiItem) throw FsException("不支持 7z 删除条目")
                             stats.totalFiles++; stats.totalBytes += maxOf(0, entry.size)
                             Archive.mkdir(target.parentFile!!)
@@ -67,14 +81,15 @@ internal object ExtraArchives {
                                 Archive.copy(object : InputStream() {
                                     override fun read() = zip.read()
                                     override fun read(b: ByteArray, off: Int, len: Int) = zip.read(b, off, len)
-                                }, out, stats, entry.name)
+                                }, out, stats, entryName)
                             }
                             if (entry.hasLastModifiedDate) target.setLastModified(entry.lastModifiedDate.time)
                             stats.doneFiles++
                         }
                     }
-            } catch (e: PasswordRequiredException) { throw ArchivePasswordException() }
-            catch (e: IOException) {
+            } catch (e: PasswordRequiredException) {
+                throw ArchivePasswordException()
+            } catch (e: IOException) {
                 if (e is org.apache.commons.compress.MemoryLimitException)
                     throw FsException("7z 解码需要的内存超过 64 MiB，请用较小字典重新压缩或在电脑上解压", e)
                 if (password != null && e !is FsException) throw ArchivePasswordException(true)
@@ -86,18 +101,24 @@ internal object ExtraArchives {
                 while (true) {
                     Archive.checkCancelled(stats)
                     val entry = tar.nextEntry ?: break
-                    val target = Archive.target(root, entry.name, entry.isDirectory)
-                    if (entry.isDirectory) { Archive.mkdir(target); continue }
-                    // Never create archive-supplied symlinks, hardlinks, devices or FIFOs.
+                    val entryName = entry.name
+                    collectTop(entryName)
+
+                    val target = Archive.target(root, entryName, entry.isDirectory)
+                    if (entry.isDirectory) {
+                        Archive.mkdir(target)
+                        continue
+                    }
                     if (!entry.isFile || entry.isSymbolicLink || entry.isLink || !tar.canReadEntryData(entry))
-                        throw FsException("不支持的 TAR 条目：${entry.name}")
+                        throw FsException("不支持的 TAR 条目：${entryName}")
                     stats.totalFiles++; stats.totalBytes += maxOf(0, entry.size)
                     Archive.mkdir(target.parentFile!!)
-                    target.outputStream().buffered().use { Archive.copy(tar, it, stats, entry.name) }
+                    target.outputStream().buffered().use { Archive.copy(tar, it, stats, entryName) }
                     target.setLastModified(entry.modTime.time)
                     stats.doneFiles++
                 }
             }
         }
+        return topNames
     }
 }

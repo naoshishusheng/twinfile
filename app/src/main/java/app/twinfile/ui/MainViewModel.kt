@@ -163,6 +163,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     // ---- navigation ----
 
     fun open(pane: PaneState, path: String, requested: FileSource = pane.source, push: Boolean = true, afterLoad: (() -> Unit)? = null) {
+        pane.highlightSet = emptySet()
         pane.recentView = false
         val source = route(requested, path)
         val target = Loc(source.id, path)
@@ -579,6 +580,30 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun applyHighlight(pane: PaneState, names: Set<String>) {
+        if (names.isEmpty()) return
+        viewModelScope.launch {
+            pane.highlightSet = names
+            pane.highlightTick++
+            pane.reveal = names.first()
+        }
+    }
+
+    fun clearHighlight(pane: PaneState) {
+        viewModelScope.launch {
+            pane.highlightSet = emptySet()
+            pane.reveal = null
+            // 可选：highlightTick 可以更新，通知 UI 变化
+            pane.highlightTick++
+        }
+    }
+
+    fun onArchiveFinished(targetPane: PaneState, topNames: Set<String>) {
+        if (topNames.isNotEmpty()) {
+            applyHighlight(targetPane, topNames)
+        }
+    }
+
     fun create(pane: PaneState, name: String, folder: Boolean) {
         val n = name.trim()
         if (n.isEmpty() || '/' in n) return say("名称无效")
@@ -588,7 +613,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val created = pane.source.stat(path)
             withContext(Dispatchers.Main) {
                 refreshShowing(pane.source, pane.path)
-                pane.selected = setOf(created?.pathName ?: n)
+                val entryName = created?.pathName ?: n
+                applyHighlight(pane, setOf(entryName))
             }
         }
     }
@@ -600,7 +626,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val renamed = pane.source.rename(Paths.join(pane.path, e.pathName), n)
             withContext(Dispatchers.Main) {
                 refreshShowing(pane.source, pane.path)
-                pane.selected = setOf(Paths.name(renamed))
+                val entryName = Paths.name(renamed)
+                applyHighlight(pane, setOf(entryName))
             }
         }
     }
@@ -613,7 +640,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val temporary = s.rename(Paths.join(pane.path, a.pathName), tmp)
             s.rename(Paths.join(pane.path, b.pathName), a.name)
             s.rename(temporary, b.name)
-            withContext(Dispatchers.Main) { refreshShowing(s, pane.path) }
+            withContext(Dispatchers.Main) {
+                refreshShowing(s, pane.path)
+                val newA = b.name
+                val newB = a.name
+                applyHighlight(pane, setOf(newA, newB))
+            }
         }
     }
 
@@ -644,16 +676,35 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (to.recentView) return say("请先在目标栏打开文件夹")
         if (!toSamePane && from.source === to.source && from.path == to.path && move) return say("两个窗口是同一个文件夹")
         from.selected = emptySet()
-        runTransfer(from.source, from.path, entries, to.source, to.path, move)
-    }
 
-    private fun runTransfer(src: FileSource, srcDir: String, entries: List<FEntry>, dst: FileSource, dstDir: String, move: Boolean) {
+        runTransfer(from.source, from.path, entries, to.source, to.path, move) { createdNames ->
+            applyHighlight(to, createdNames)
+        }
+    }
+    private fun runTransfer(
+        src: FileSource,
+        srcDir: String,
+        entries: List<FEntry>,
+        dst: FileSource,
+        dstDir: String,
+        move: Boolean,
+        onResult: (Set<String>) -> Unit
+    ) {
         val paths = entries.map { Paths.join(srcDir, it.pathName) }
         val verb = if (move) "移动" else "复制"
+        val clipToClear = if (move) clip else null
+
         Ops.start("$verb ${entries.size} 项到 ${dst.label(dstDir)}", { job ->
-            Transfer(src, paths, dst, dstDir, move, prefs.keepMtime, job.stats) { job.ask(it) }.run()
+            val createdNames = Transfer(src, paths, dst, dstDir, move, prefs.keepMtime, job.stats) { job.ask(it) }.run()
+            onResult(createdNames)
         }) {
-            viewModelScope.launch { refreshShowing(src, srcDir); refreshShowing(dst, dstDir) }
+            viewModelScope.launch {
+                refreshShowing(src, srcDir)
+                refreshShowing(dst, dstDir)
+                if (clipToClear != null) {
+                    clip = null
+                }
+            }
         }
     }
 
@@ -672,15 +723,29 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun paste(pane: PaneState) {
         if (pane.recentView) return say("请先打开目标文件夹")
         val c = clip ?: return
-        if (c.source === pane.source && c.dir == pane.path) {
+        val sameDir = (c.source === pane.source && c.dir == pane.path)
+
+        if (sameDir) {
             if (c.move) return say("文件已在这个文件夹")
-            // Copy into the same folder: duplicates with numbered names.
-        } else if (c.source === pane.source && c.entries.any { Paths.isInside(pane.path, Paths.join(c.dir, it.pathName)) && it.isDir }) {
+        } else if (c.source === pane.source && c.entries.any {
+                Paths.isInside(pane.path, Paths.join(c.dir, it.pathName)) && it.isDir
+            }) {
             return say("不能粘贴到它自己里面")
         }
-        if (c.move) clip = null
-        runTransfer(c.source, c.dir, c.entries, pane.source, pane.path, c.move)
+
+        // 统一一条路：同目录副本、跨目录复制/移动，全部走 runTransfer + 高亮回调
+        runTransfer(
+            src = c.source,
+            srcDir = c.dir,
+            entries = c.entries,
+            dst = pane.source,
+            dstDir = pane.path,
+            move = c.move
+        ) { createdNames ->
+            applyHighlight(pane, createdNames)
+        }
     }
+
 
     // ---- bookmarks & home ----
 

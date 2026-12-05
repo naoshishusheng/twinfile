@@ -211,6 +211,10 @@ private fun FileRow(
     onLongClick: () -> Unit,
 ) {
     val twin = LocalTwin.current
+    // 用来驱动高亮刷新，必须保留
+    val dummyTick = pane.highlightTick
+    val isHighlighted = e.pathName in pane.highlightSet
+
     // Follows the finger while a sideways drag is about to start selection, then springs back.
     val held = pane.swipeKey == e.pathName
     val shift by animateFloatAsState(
@@ -226,6 +230,13 @@ private fun FileRow(
         glow.animateTo(0f, tween(1200))
         if (pane.flash == e.pathName) pane.flash = null
     }
+
+    val textColor = when {
+        isHighlighted -> androidx.compose.ui.graphics.Color(0xFF22AA22)
+        e.hidden -> twin.muted
+        else -> MaterialTheme.colorScheme.onSurface
+    }
+
     Row(
         Modifier
             .fillMaxWidth()
@@ -241,11 +252,9 @@ private fun FileRow(
             Text(
                 e.name, fontSize = if (compact) 13.sp else 14.sp, lineHeight = 17.sp,
                 maxLines = 2, overflow = TextOverflow.MiddleEllipsis,
-                color = if (e.hidden) twin.muted else MaterialTheme.colorScheme.onSurface,
+                color = textColor,
             )
             if (!compact || !e.isDir) {
-                // Non-breaking spaces keep date and size whole: in a narrow pane the size wraps
-                // to its own line instead of losing its unit.
                 val meta = if (e.isDir) Format.time(e.mtime)
                 else Format.time(e.mtime).replace(' ', Typography.nbsp) + "  " + Format.size(e.size).replace(' ', Typography.nbsp)
                 Text(meta, fontSize = 11.sp, lineHeight = 14.sp, color = twin.muted, maxLines = 2)
