@@ -4,9 +4,13 @@
 
 # 下载
 
-本分支发布页
+- [最新版本](https://github.com/naoshishusheng/twinfile/releases/latest)
 
-[Releases](https://github.com/naoshishusheng/twinfile/releases)
+- [全部版本](https://github.com/naoshishusheng/twinfile/releases)
+
+- [更新日志](https://github.com/naoshishusheng/twinfile/releases)
+
+- [Release页](https://github.com/naoshishusheng/twinfile/releases)
 
 ---
 
