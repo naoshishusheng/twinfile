@@ -113,9 +113,16 @@ fun InputDialog(
 }
 
 @Composable
-fun SortDialog(pane: PaneState, folderOnlyInitially: Boolean, onDismiss: () -> Unit, onApply: (SortSpec, Boolean) -> Unit) {
-    var by by remember { mutableStateOf(pane.sort.by) }
-    var reverse by remember { mutableStateOf(pane.sort.reverse) }
+fun SortDialog(
+    pane: PaneState,
+    folderOnlyInitially: Boolean,
+    onDismiss: () -> Unit,
+    onApply: (SortSpec, Boolean) -> Unit,
+    scopeLabel: String = "仅用于此文件夹",
+    initialSort: SortSpec = pane.sort,
+) {
+    var by by remember { mutableStateOf(initialSort.by) }
+    var reverse by remember { mutableStateOf(initialSort.reverse) }
     var folderOnly by remember { mutableStateOf(folderOnlyInitially) }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -134,7 +141,7 @@ fun SortDialog(pane: PaneState, folderOnlyInitially: Boolean, onDismiss: () -> U
                     }
                 }
                 CheckRow("逆向排序", reverse) { reverse = it }
-                CheckRow("仅用于此文件夹", folderOnly) { folderOnly = it }
+                CheckRow(scopeLabel, folderOnly) { folderOnly = it }
             }
         },
         confirmButton = { TextButton({ onApply(SortSpec(by, reverse), folderOnly) }) { Text("确定") } },

@@ -114,7 +114,12 @@ sealed interface Dlg {
     data class Keyword(val pane: PaneState) : Dlg
     data class Props(val pane: PaneState, val entries: List<FEntry>) : Dlg
     data class Delete(val pane: PaneState, val entries: List<FEntry>) : Dlg
-    data class Menu(val pane: PaneState, val entries: List<FEntry>, val locate: (() -> Unit)? = null) : Dlg
+    data class Menu(
+        val pane: PaneState,
+        val entries: List<FEntry>,
+        val locate: (() -> Unit)? = null,
+        val searchHit: app.twinfile.fs.SearchHit? = null,
+    ) : Dlg
     data class Compress(val pane: PaneState, val entries: List<FEntry>) : Dlg
 }
 
@@ -182,15 +187,23 @@ fun MainScreen(vm: MainViewModel, navigate: (Screen) -> Unit, openFile: (PaneSta
                     ) {
                         vm.panes.forEach { p ->
                             if (p.recentView) RecentFilesPane(vm, p, openFile, fileActions, Modifier.weight(1f).fillMaxSize())
-                            else PaneView(vm, p, vm.focus == p.index, onLong(p), { openFile(p, it) }, Modifier.weight(1f).fillMaxSize())
+                            else PaneView(
+                                vm, p, vm.focus == p.index, onLong(p), { sourcePane, entry -> openFile(sourcePane, entry) },
+                                onSearchLongPress = { hit -> dlg = Dlg.Menu(p, listOf(hit.entry), searchHit = hit) },
+                                modifier = Modifier.weight(1f).fillMaxSize()
+                            )
                         }
                     }
                 } else {
                     // One pane: whichever had focus when switching; the other is simply not shown.
                     if (active.recentView) RecentFilesPane(vm, active, openFile, fileActions,
                         Modifier.weight(1f).fillMaxWidth().padding(horizontal = 6.dp))
-                    else PaneView(vm, active, true, onLong(active), { openFile(active, it) },
-                        Modifier.weight(1f).fillMaxWidth().padding(horizontal = 6.dp), showHeader = false)
+                    else PaneView(
+                        vm, active, true, onLong(active), { sourcePane, entry -> openFile(sourcePane, entry) },
+                        onSearchLongPress = { hit -> dlg = Dlg.Menu(active, listOf(hit.entry), searchHit = hit) },
+                        modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 6.dp),
+                        showHeader = false
+                    )
                 }
                 OpsPanel(vm.panes, onCancelSearch = { vm.cancelSearch(it) })
                 vm.clip?.let { c -> if (!active.selecting && !active.recentView && !active.searchMode) PasteBar(vm, c, active) }
@@ -260,9 +273,22 @@ fun DialogHost(vm: MainViewModel, d: Dlg, close: () -> Unit, show: (Dlg) -> Unit
             "按关键词选择", hint = "文件名包含…", onDismiss = close,
             buttons = listOf("选择" to { k: String -> vm.selectByKeyword(d.pane, k); close() }),
         )
-        is Dlg.Sort -> SortDialog(d.pane, vm.hasFolderSort(d.pane), close) { spec, folder ->
-            vm.setSort(d.pane, spec, folder); close()
-        }
+        is Dlg.Sort -> SortDialog(
+            d.pane,
+            d.pane.searchMode || vm.hasFolderSort(d.pane),
+            close,
+            onApply = { spec, folder ->
+                if (d.pane.searchMode && folder) {
+                    vm.setSearchSort(d.pane, spec)
+                } else {
+                    vm.setSort(d.pane, spec, folder)
+                    if (d.pane.searchMode) vm.setSearchSort(d.pane, spec)
+                }
+                close()
+            },
+            scopeLabel = if (d.pane.searchMode) "仅用于此次搜索" else "仅用于此文件夹",
+            initialSort = if (d.pane.searchMode) d.pane.searchSort else d.pane.sort,
+        )
         is Dlg.Props -> PropertiesDialog(d.pane.source, d.pane.path, d.entries, close)
         is Dlg.Delete -> DeleteDialog(
             d.entries.size, d.entries.first().name, vm.canTrash(d.pane), vm.prefs.trashByDefault, close,
@@ -275,9 +301,29 @@ fun DialogHost(vm: MainViewModel, d: Dlg, close: () -> Unit, show: (Dlg) -> Unit
             val p = d.pane
             val es = d.entries
             val single = es.singleOrNull()
-            val otherSame = vm.other.recentView || (vm.other.source === p.source && vm.other.path == p.path)
-            val isLocal = p.source === vm.app.local
+            val searchHit = d.searchHit
+            val actionSource = searchHit?.source ?: p.source
+            val actionParent = searchHit?.parentPath ?: p.path
+            // Search-hit menu actions operate on a lightweight context for the hit's
+            // real parent directory. They must not navigate the visible pane; only the
+            // explicit "定位" actions below are allowed to do that.
+            val actionPane = if (searchHit == null) p else remember(searchHit, p.index) {
+                PaneState(p.index, actionSource) { vm.prefs.showHidden }
+            }.also {
+                it.source = actionSource
+                it.path = actionParent
+                it.raw = es
+            }
+            val otherSame = vm.other.recentView || (vm.other.source === actionSource && vm.other.path == actionParent)
+            val isLocal = actionSource === vm.app.local
             val actions = buildList {
+                if (searchHit != null) {
+                    add(MenuAction("定位", Icons.Filled.MyLocation) { vm.locateSearchHit(p, searchHit, inOtherPane = false); close() })
+                    if (vm.prefs.dualPane) {
+                        val arrow = if (p.index == 0) " →" else " ←"
+                        add(MenuAction("定位$arrow", Icons.Filled.MyLocation) { vm.locateSearchHit(p, searchHit, inOtherPane = true); close() })
+                    }
+                }
                 d.locate?.let { locate -> add(MenuAction("定位所在位置", Icons.Filled.MyLocation) { locate() }) }
                 if (vm.prefs.dualPane) {
                     val arrow = when (p) {
@@ -285,11 +331,11 @@ fun DialogHost(vm: MainViewModel, d: Dlg, close: () -> Unit, show: (Dlg) -> Unit
                         vm.panes[1] -> " ←"
                         else -> ""
                     }
-                    add(MenuAction("复制$arrow", Icons.Filled.ContentCopy, !otherSame) { vm.transfer(p, es, move = false) })
-                    add(MenuAction("移动$arrow", Icons.AutoMirrored.Filled.DriveFileMove, !otherSame) { vm.transfer(p, es, move = true) })
+                    add(MenuAction("复制$arrow", Icons.Filled.ContentCopy, !otherSame) { vm.transfer(actionPane, es, move = false) })
+                    add(MenuAction("移动$arrow", Icons.AutoMirrored.Filled.DriveFileMove, !otherSame) { vm.transfer(actionPane, es, move = true) })
                 } else {
-                    add(MenuAction("复制", Icons.Filled.ContentCopy) { vm.toClip(p, es, move = false) })
-                    add(MenuAction("剪切", Icons.Filled.ContentCut) { vm.toClip(p, es, move = true) })
+                    add(MenuAction("复制", Icons.Filled.ContentCopy) { vm.toClip(actionPane, es, move = false) })
+                    add(MenuAction("剪切", Icons.Filled.ContentCut) { vm.toClip(actionPane, es, move = true) })
                 }
                 // ========== 新增：查看（内置查看器）==========
                 if (single != null && !single.isDir) {
@@ -299,15 +345,15 @@ fun DialogHost(vm: MainViewModel, d: Dlg, close: () -> Unit, show: (Dlg) -> Unit
                     val canInternalView = isImage || isText || isArchive
                     if (canInternalView) {
                         add(MenuAction("查看", Icons.Filled.RemoveRedEye) {
-                            vm.openFileInternalOnly(p, single)
+                            vm.openFileInternalOnly(actionPane, single)
                             close()
                         })
                     }
                 }
                 // ===========================================
-                add(MenuAction("删除", Icons.Filled.Delete) { show(Dlg.Delete(p, es)) })
-                add(MenuAction("重命名", Icons.Filled.DriveFileRenameOutline, single != null) { show(Dlg.Rename(p, single!!)) })
-                add(MenuAction("创建副本", Icons.Filled.ControlPointDuplicate) { vm.transfer(p, es, move = false, toSamePane = true) })
+                add(MenuAction("删除", Icons.Filled.Delete) { show(Dlg.Delete(actionPane, es)) })
+                add(MenuAction("重命名", Icons.Filled.DriveFileRenameOutline, single != null && searchHit == null) { show(Dlg.Rename(p, single!!)) })
+                add(MenuAction("创建副本", Icons.Filled.ControlPointDuplicate, searchHit == null) { vm.transfer(p, es, move = false, toSamePane = true) })
                 if (single != null && !single.isDir && app.twinfile.ops.Archive.format(single.name) != null) {
                     if (vm.prefs.dualPane) {
                         val arrow = when (p) {
@@ -315,17 +361,18 @@ fun DialogHost(vm: MainViewModel, d: Dlg, close: () -> Unit, show: (Dlg) -> Unit
                             vm.panes[1] -> " ←"
                             else -> ""
                         }
-                        add(MenuAction("解压$arrow", Icons.Filled.Unarchive, isLocal && !vm.other.recentView) { fileActions.extract(p, single, toOther = true) })
+                        add(MenuAction("解压$arrow", Icons.Filled.Unarchive, isLocal && !vm.other.recentView) { fileActions.extract(actionPane, single, toOther = true) })
                     }
-                    add(MenuAction("解压到此处", Icons.Filled.Unarchive, isLocal) { fileActions.extract(p, single, toOther = false) })
+                    add(MenuAction("解压到此处", Icons.Filled.Unarchive, isLocal && searchHit == null) { fileActions.extract(p, single, toOther = false) })
                 }
-                add(MenuAction("压缩", Icons.Filled.Archive, isLocal) { show(Dlg.Compress(p, es)) })
-                add(MenuAction("属性", Icons.Filled.Info) { show(Dlg.Props(p, es)) })
-                add(MenuAction("分享", Icons.Filled.Share, isLocal && es.none { it.isDir }) { fileActions.share(p, es) })
-                add(MenuAction("打开方式", Icons.AutoMirrored.Filled.OpenInNew, single != null && !single.isDir) { fileActions.openWith(p, single!!) })
-                add(MenuAction("添加书签", Icons.Filled.Bookmark, single != null) { vm.addBookmark(p, single) })
+                add(MenuAction("压缩", Icons.Filled.Archive, isLocal && searchHit == null) { show(Dlg.Compress(p, es)) })
+                add(MenuAction("属性", Icons.Filled.Info) { show(Dlg.Props(actionPane, es)) })
+                add(MenuAction("分享", Icons.Filled.Share, isLocal && es.none { it.isDir }) { fileActions.share(actionPane, es) })
+                add(MenuAction("打开方式", Icons.AutoMirrored.Filled.OpenInNew, single != null && !single.isDir) { fileActions.openWith(actionPane, single!!) })
+                add(MenuAction("添加书签", Icons.Filled.Bookmark, single != null) { vm.addBookmark(actionPane, single) })
                 add(MenuAction("复制路径", Icons.Filled.Link) {
-                    val text = es.joinToString("\n") { p.source.displayPath(Paths.join(p.path, it.pathName)) }
+                    val text = if (searchHit != null) searchHit.source.displayPath(searchHit.path)
+                        else es.joinToString("\n") { p.source.displayPath(Paths.join(p.path, it.pathName)) }
                     context.getSystemService(android.content.ClipboardManager::class.java)
                         .setPrimaryClip(android.content.ClipData.newPlainText("path", text))
                     vm.say("已复制路径")

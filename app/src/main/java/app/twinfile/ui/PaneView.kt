@@ -70,7 +70,8 @@ fun PaneView(
     pane: PaneState,
     focused: Boolean,
     onLongPress: (FEntry) -> Unit,
-    onOpenFile: (FEntry) -> Unit,
+    onOpenFile: (PaneState, FEntry) -> Unit,
+    onSearchLongPress: (SearchHit) -> Unit = {},
     modifier: Modifier = Modifier,
     showHeader: Boolean = true,
 ) {
@@ -98,7 +99,7 @@ fun PaneView(
     ) {
         if (showHeader) PaneHeader(vm.label(pane), pane, focused)
         if (pane.searchMode) {
-            SearchPaneContent(vm, pane, focused, compact)
+            SearchPaneContent(vm, pane, focused, compact, onSearchLongPress, onOpenFile)
         } else {
         // Folder change: the new listing slides in from the side it came from and fades up.
         val slide = remember(pane) { Animatable(0f) }
@@ -144,7 +145,7 @@ fun PaneView(
                             when {
                                 pane.selecting -> vm.toggle(pane, e.pathName)
                                 e.isDir -> vm.enter(pane, e)
-                                else -> onOpenFile(e)
+                                else -> onOpenFile(pane, e)
                             }
                         },
                         onLongClick = { vm.focus = pane.index; onLongPress(e) },
@@ -169,8 +170,19 @@ fun PaneView(
 }
 
 @Composable
-private fun SearchPaneContent(vm: MainViewModel, pane: PaneState, focused: Boolean, compact: Boolean) {
+private fun SearchPaneContent(
+    vm: MainViewModel,
+    pane: PaneState,
+    focused: Boolean,
+    compact: Boolean,
+    onLongPress: (SearchHit) -> Unit,
+    onOpenFile: (PaneState, FEntry) -> Unit,
+) {
     val twin = LocalTwin.current
+    // Preserve the list's numeric scroll position (index + pixel offset), not the
+    // identity of the first visible result. New matches may be inserted before the
+    // viewport by sorting; following the same file would make the distance from the
+    // top drift as those matches arrive.
     val listState = rememberLazyListState()
 
     Column(Modifier.fillMaxSize()) {
@@ -184,9 +196,33 @@ private fun SearchPaneContent(vm: MainViewModel, pane: PaneState, focused: Boole
         }
 
         LazyColumn(state = listState, modifier = Modifier.weight(1f).fillMaxWidth()) {
-            if (pane.searchResults.isNotEmpty()) {
-                items(pane.searchResults, key = { "${it.source.id}:${it.path}" }) { hit ->
-                    SearchResultRow(hit, compact = compact)
+            if (pane.sortedSearchResults.isNotEmpty()) {
+                // No stable item keys: retain the same absolute index/offset when
+                // progressively discovered results are re-sorted.
+                items(pane.sortedSearchResults) { hit ->
+                    SearchResultRow(
+                        hit, compact = compact,
+                        onClick = {
+                            vm.focus = pane.index
+                            if (hit.entry.isDir) {
+                                vm.open(pane, hit.path, hit.source)
+                            } else {
+                                // Open the file using its real source/parent context without
+                                // navigating the visible pane as a side effect.
+                                val filePane = PaneState(pane.index, hit.source) { vm.prefs.showHidden }.apply {
+                                    path = hit.parentPath
+                                    raw = pane.sortedSearchResults
+                                        .filter { it.source === hit.source && it.parentPath == hit.parentPath }
+                                        .map { it.entry }
+                                }
+                                onOpenFile(filePane, hit.entry)
+                            }
+                        },
+                        onLongClick = {
+                            vm.focus = pane.index
+                            onLongPress(hit)
+                        },
+                    )
                 }
             } else if (!pane.searchLoading) {
                 item(key = "\u0000search-empty") {
@@ -207,11 +243,19 @@ private fun SearchPaneContent(vm: MainViewModel, pane: PaneState, focused: Boole
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun SearchResultRow(hit: SearchHit, compact: Boolean) {
+private fun SearchResultRow(
+    hit: SearchHit,
+    compact: Boolean,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+) {
     val twin = LocalTwin.current
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = if (compact) 4.dp else 7.dp),
+        Modifier.fillMaxWidth()
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .padding(horizontal = 8.dp, vertical = if (compact) 4.dp else 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         FileIcon(hit.source, hit.parentPath, hit.entry, if (compact) 30.dp else 38.dp)

@@ -144,7 +144,7 @@ fun RecentFilesPane(vm: MainViewModel, pane: PaneState, openFile: (PaneState, FE
                         val origin = PaneState(pane.index, vm.app.local) { vm.prefs.showHidden }.apply {
                             path = parent; raw = listOf(item.entry)
                         }
-                        dialog = Dlg.Menu(origin, listOf(item.entry)) { vm.openRecentFile(item.path, pane) }
+                        dialog = Dlg.Menu(origin, listOf(item.entry), locate = { vm.openRecentFile(item.path, pane) })
                     }
                     Row(Modifier.fillMaxWidth().combinedClickable(
                         onClick = {

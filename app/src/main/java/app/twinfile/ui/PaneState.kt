@@ -36,7 +36,15 @@ class PaneState(val index: Int, source: FileSource, private val showHidden: () -
     // current-directory listing/filter UI. Each pane owns its own search session.
     var searchMode by mutableStateOf(false)
     var searchQuery by mutableStateOf("")
+    /** Sorting for the transient search result list; never persisted as a folder sort. */
+    var searchSort by mutableStateOf(SortSpec())
     val searchResults = mutableStateListOf<SearchHit>()
+    val sortedSearchResults by derivedStateOf {
+        val orderedEntries = searchResults.map { it.entry }.sortedBy(searchSort)
+        val hitByEntry = java.util.IdentityHashMap<FEntry, SearchHit>(searchResults.size)
+        searchResults.forEach { hitByEntry[it.entry] = it }
+        orderedEntries.mapNotNull { hitByEntry[it] }
+    }
     var searchRootPath by mutableStateOf<String?>(null)
     var searchRootSource by mutableStateOf<FileSource?>(null)
     var searchLoading by mutableStateOf(false)

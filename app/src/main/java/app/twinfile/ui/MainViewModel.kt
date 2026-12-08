@@ -196,6 +196,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val generation = pane.searchGeneration
 
         pane.searchMode = true
+        pane.searchSort = pane.sort
         pane.searchQuery = query
         pane.searchRootSource = source
         pane.searchRootPath = rootPath
@@ -661,6 +662,30 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /**
+     * Opens the real parent directory of a search hit, then reuses the existing
+     * reveal/highlight behavior. [afterOpen] is used when a file tap should open
+     * the file after its containing directory has loaded.
+     */
+    fun openSearchHit(
+        pane: PaneState,
+        hit: app.twinfile.fs.SearchHit,
+        afterOpen: (() -> Unit)? = null,
+    ) {
+        val name = hit.entry.pathName
+        pane.reveal = name
+        open(pane, hit.parentPath, hit.source, afterLoad = {
+            applyHighlight(pane, setOf(name))
+            afterOpen?.invoke()
+        })
+    }
+
+    fun locateSearchHit(fromPane: PaneState, hit: app.twinfile.fs.SearchHit, inOtherPane: Boolean) {
+        val target = if (inOtherPane) other else fromPane
+        focus = target.index
+        openSearchHit(target, hit)
+    }
+
     // ---- sorting ----
 
     private fun sortKey(pane: PaneState) = "${pane.source.id}:${pane.path}"
@@ -669,6 +694,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         prefs.folderSort[sortKey(pane)] ?: if (pane.index == 0) prefs.sortLeft else prefs.sortRight
 
     fun hasFolderSort(pane: PaneState) = prefs.folderSort.containsKey(sortKey(pane))
+
+    fun setSearchSort(pane: PaneState, spec: SortSpec) {
+        pane.searchSort = spec
+    }
 
     fun setSort(pane: PaneState, spec: SortSpec, folderOnly: Boolean) {
         prefs.update {
