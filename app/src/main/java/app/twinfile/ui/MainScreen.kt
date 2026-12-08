@@ -116,6 +116,7 @@ sealed interface Dlg {
     data class Props(val pane: PaneState, val entries: List<FEntry>) : Dlg
     data class Delete(val pane: PaneState, val entries: List<FEntry>) : Dlg
     data class SearchDelete(val pane: PaneState, val hits: List<app.twinfile.fs.SearchHit>) : Dlg
+    data class SearchMenu(val pane: PaneState, val hits: List<app.twinfile.fs.SearchHit>) : Dlg
     data class Menu(
         val pane: PaneState,
         val entries: List<FEntry>,
@@ -192,7 +193,12 @@ fun MainScreen(vm: MainViewModel, navigate: (Screen) -> Unit, openFile: (PaneSta
                             if (p.recentView) RecentFilesPane(vm, p, openFile, fileActions, Modifier.weight(1f).fillMaxSize())
                             else PaneView(
                                 vm, p, vm.focus == p.index, onLong(p), { sourcePane, entry -> openFile(sourcePane, entry) },
-                                onSearchLongPress = { hit -> dlg = Dlg.Menu(p, listOf(hit.entry), searchHit = hit) },
+                                onSearchLongPress = { hit ->
+                                    val selectedHits = if (p.searchKey(hit) in p.searchSelected)
+                                        p.selectedSearchHits() else listOf(hit)
+                                    dlg = if (selectedHits.size > 1) Dlg.SearchMenu(p, selectedHits)
+                                        else Dlg.Menu(p, listOf(hit.entry), searchHit = hit)
+                                },
                                 modifier = Modifier.weight(1f).fillMaxSize()
                             )
                         }
@@ -203,7 +209,12 @@ fun MainScreen(vm: MainViewModel, navigate: (Screen) -> Unit, openFile: (PaneSta
                         Modifier.weight(1f).fillMaxWidth().padding(horizontal = 6.dp))
                     else PaneView(
                         vm, active, true, onLong(active), { sourcePane, entry -> openFile(sourcePane, entry) },
-                        onSearchLongPress = { hit -> dlg = Dlg.Menu(active, listOf(hit.entry), searchHit = hit) },
+                        onSearchLongPress = { hit ->
+                            val selectedHits = if (active.searchKey(hit) in active.searchSelected)
+                                active.selectedSearchHits() else listOf(hit)
+                            dlg = if (selectedHits.size > 1) Dlg.SearchMenu(active, selectedHits)
+                                else Dlg.Menu(active, listOf(hit.entry), searchHit = hit)
+                        },
                         modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 6.dp),
                         showHeader = false
                     )
@@ -328,6 +339,38 @@ fun DialogHost(vm: MainViewModel, d: Dlg, close: () -> Unit, show: (Dlg) -> Unit
             confirmButton = { TextButton(onClick = { vm.deleteSearchHits(d.pane, d.hits); close() }) { Text("删除") } },
             dismissButton = { TextButton(onClick = close) { Text("取消") } },
         )
+        is Dlg.SearchMenu -> {
+            val hits = d.hits
+            val actions = buildList {
+                if (vm.prefs.dualPane) {
+                    add(MenuAction("复制 →", Icons.Filled.ContentCopy) {
+                        vm.transferSearchHits(d.pane, hits, move = false)
+                    })
+                    add(MenuAction("移动 →", Icons.AutoMirrored.Filled.DriveFileMove) {
+                        vm.transferSearchHits(d.pane, hits, move = true)
+                    })
+                } else {
+                    add(MenuAction("复制", Icons.Filled.ContentCopy) {
+                        vm.toSearchClip(d.pane, hits, move = false)
+                    })
+                    add(MenuAction("剪切", Icons.Filled.ContentCut) {
+                        vm.toSearchClip(d.pane, hits, move = true)
+                    })
+                }
+                add(MenuAction("删除", Icons.Filled.Delete) {
+                    show(Dlg.SearchDelete(d.pane, hits))
+                })
+                add(MenuAction("复制路径", Icons.Filled.Link) {
+                    val paths = hits.joinToString("\n") { hit ->
+                        hit.source.displayPath(hit.path)
+                    }
+                    context.getSystemService(android.content.ClipboardManager::class.java)
+                        .setPrimaryClip(android.content.ClipData.newPlainText("paths", paths))
+                    vm.say("已复制 ${hits.size} 项路径")
+                })
+            }
+            ItemMenu("已选 ${hits.size} 项", actions, close)
+        }
         is Dlg.Delete -> DeleteDialog(
             d.entries.size, d.entries.first().name, vm.canTrash(d.pane), vm.prefs.trashByDefault, close,
             cloudTrash = d.pane.source is app.twinfile.cloud.CloudSource,

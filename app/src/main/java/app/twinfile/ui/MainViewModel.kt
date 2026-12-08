@@ -803,27 +803,38 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         target: PaneState,
         move: Boolean,
     ) {
-        if (hits.isEmpty()) return
+        val selectedHits = hits.distinctBy { it.source.id to it.path }
+        if (selectedHits.isEmpty()) return
         if (target.recentView) return say("请先在目标栏打开文件夹")
-        if (hits.any { hit ->
+        if (selectedHits.any { hit ->
                 hit.source === target.source && (
                     (move && hit.parentPath == target.path) ||
                     (hit.entry.isDir && Paths.isInside(target.path, hit.path))
                 )
             }) return say("不能将项目移动到自身或其子目录")
         pane.searchSelected = emptySet()
-        val groups = hits.groupBy { it.source to it.parentPath }
+        // A single Transfer handles every selected path from the same source, even when
+        // those paths have different parents. Keep the conflict choice across source groups.
+        val groups = selectedHits.groupBy { it.source }
         val verb = if (move) "移动" else "复制"
         val created = linkedSetOf<String>()
-        Ops.start("$verb ${hits.size} 项到 ${target.source.label(target.path)}", { job ->
-            for ((origin, group) in groups) {
+        Ops.start("$verb ${selectedHits.size} 项到 ${target.source.label(target.path)}", { job ->
+            var rememberedResolution: Resolution? = null
+            for ((source, group) in groups) {
                 if (job.stats.cancelled) break
                 val paths = group.map { it.path }
-                created += Transfer(origin.first, paths, target.source, target.path, move, prefs.keepMtime, job.stats) { job.ask(it) }.run()
+                val ask: (Conflict) -> Pair<Resolution, Boolean>? = { conflict ->
+                    rememberedResolution?.let { it to true } ?: job.ask(conflict)?.also { (resolution, applyToAll) ->
+                        if (applyToAll) rememberedResolution = resolution
+                    }
+                }
+                created += Transfer(source, paths, target.source, target.path, move, prefs.keepMtime, job.stats, ask).run()
             }
         }) {
             viewModelScope.launch {
-                groups.forEach { (origin, group) -> group.map { it.parentPath }.distinct().forEach { refreshShowing(origin.first, it) } }
+                groups.forEach { (source, group) ->
+                    group.map { it.parentPath }.distinct().forEach { refreshShowing(source, it) }
+                }
                 refreshShowing(target.source, target.path)
                 applyHighlight(target, created)
                 if (move) searchClip = null
