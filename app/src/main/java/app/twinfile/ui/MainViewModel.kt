@@ -662,7 +662,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val src = app.sources["zip:${file.path}"] ?: archivePasswords.run(file) { password ->
                 ZipSource(file, password)
             }.also { app.sources[it.id] = it }
-            withContext(Dispatchers.Main) { open(pane, "/", src) }
+
+            withContext(Dispatchers.Main) {
+                val targetPane = panes[pane.index]
+                open(targetPane, "/", src)
+            }
         }
     }
 
