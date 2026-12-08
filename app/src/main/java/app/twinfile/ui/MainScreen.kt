@@ -237,13 +237,32 @@ interface FileActions {
 fun DialogHost(vm: MainViewModel, d: Dlg, close: () -> Unit, show: (Dlg) -> Unit, fileActions: FileActions) {
     val context = LocalContext.current
     when (d) {
-        is Dlg.NewItem -> InputDialog(
-            "新建", hint = "名称", onDismiss = close,
-            buttons = listOf(
-                "文件" to { n: String -> vm.create(d.pane, n, false); close() },
-                "文件夹" to { n: String -> vm.create(d.pane, n, true); close() },
-            ),
-        )
+        is Dlg.NewItem -> {
+            var createError by remember(d) { mutableStateOf<String?>(null) }
+            InputDialog(
+                "新建",
+                hint = "名称",
+                onDismiss = close,
+                message = createError,
+                onInputChange = { createError = null },
+                buttons = listOf(
+                    "文件" to { n: String ->
+                        vm.create(
+                            d.pane, n, false,
+                            onSuccess = close,
+                            onError = { createError = it },
+                        )
+                    },
+                    "文件夹" to { n: String ->
+                        vm.create(
+                            d.pane, n, true,
+                            onSuccess = close,
+                            onError = { createError = it },
+                        )
+                    },
+                ),
+            )
+        }
         is Dlg.Rename -> InputDialog(
             "重命名", d.e.name, selectStem = !d.e.isDir, onDismiss = close,
             buttons = listOf("确定" to { n: String -> vm.rename(d.pane, d.e, n); close() }),

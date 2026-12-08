@@ -24,6 +24,8 @@ import app.twinfile.cloud.CloudSource
 import app.twinfile.cloud.CloudAccount
 import app.twinfile.cloud.belongsToCloud
 import app.twinfile.ops.Transfer
+import app.twinfile.ops.Conflict
+import app.twinfile.ops.Resolution
 import app.twinfile.util.FileLog
 import app.twinfile.update.Updater
 import app.twinfile.priv.RootShell
@@ -945,17 +947,37 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun create(pane: PaneState, name: String, folder: Boolean) {
+    fun create(
+        pane: PaneState,
+        name: String,
+        folder: Boolean,
+        onSuccess: () -> Unit = {},
+        onError: (String) -> Unit = { say(it) },
+    ) {
         val n = name.trim()
-        if (n.isEmpty() || '/' in n) return say("名称无效")
+        if (n.isEmpty() || '/' in n) {
+            onError("名称无效")
+            return
+        }
         val path = pane.source.newPath(pane.path, n)
         io(if (folder) "新建文件夹失败" else "新建文件失败") {
-            if (folder) pane.source.mkdir(path) else pane.source.createFile(path)
+            try {
+                if (pane.source.exists(path)) {
+                    throw FsException("已存在同名文件或文件夹：$n")
+                }
+                if (folder) pane.source.mkdir(path) else pane.source.createFile(path)
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main) {
+                    onError(e.message ?: "创建失败")
+                }
+                return@io
+            }
             val created = pane.source.stat(path)
             withContext(Dispatchers.Main) {
                 refreshShowing(pane.source, pane.path)
                 val entryName = created?.pathName ?: n
                 applyHighlight(pane, setOf(entryName))
+                onSuccess()
             }
         }
     }

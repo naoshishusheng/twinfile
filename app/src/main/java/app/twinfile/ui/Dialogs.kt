@@ -78,6 +78,8 @@ fun InputDialog(
     hint: String = "",
     selectStem: Boolean = false,
     onDismiss: () -> Unit,
+    message: String? = null,
+    onInputChange: () -> Unit = {},
     leftButton: Pair<String, (String) -> Unit>? = null,
     buttons: List<Pair<String, (String) -> Unit>>,
 ) {
@@ -90,13 +92,29 @@ fun InputDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
-            OutlinedTextField(
-                value, { value = it }, singleLine = true,
-                placeholder = { if (hint.isNotEmpty()) Text(hint) },
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { buttons.last().second(value.text) }),
-                modifier = Modifier.fillMaxWidth().focusRequester(focus),
-            )
+            Column {
+                OutlinedTextField(
+                    value,
+                    {
+                        value = it
+                        onInputChange()
+                    },
+                    singleLine = true,
+                    isError = message != null,
+                    placeholder = { if (hint.isNotEmpty()) Text(hint) },
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { buttons.last().second(value.text) }),
+                    modifier = Modifier.fillMaxWidth().focusRequester(focus),
+                )
+                if (message != null) {
+                    Text(
+                        message,
+                        color = MaterialTheme.colorScheme.error,
+                        fontSize = 12.sp,
+                        modifier = Modifier.padding(start = 4.dp, top = 6.dp),
+                    )
+                }
+            }
         },
         dismissButton = {
             Row {
