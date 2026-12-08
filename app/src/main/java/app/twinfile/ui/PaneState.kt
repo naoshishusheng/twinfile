@@ -5,9 +5,13 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.setValue
 import app.twinfile.fs.FEntry
 import app.twinfile.fs.FileSource
+import app.twinfile.fs.SearchHit
+import app.twinfile.fs.SearchProgress
+import app.twinfile.fs.SearchSummary
 import app.twinfile.fs.SortSpec
 import app.twinfile.fs.sortedBy
 
@@ -27,6 +31,22 @@ class PaneState(val index: Int, source: FileSource, private val showHidden: () -
     var error by mutableStateOf<String?>(null)
     var sort by mutableStateOf(SortSpec())
     var filter by mutableStateOf("")
+
+    // Global search is kept separate from [raw] and [filter], which belong to the
+    // current-directory listing/filter UI. Each pane owns its own search session.
+    var searchMode by mutableStateOf(false)
+    var searchQuery by mutableStateOf("")
+    val searchResults = mutableStateListOf<SearchHit>()
+    var searchRootPath by mutableStateOf<String?>(null)
+    var searchRootSource by mutableStateOf<FileSource?>(null)
+    var searchLoading by mutableStateOf(false)
+    var searchCancelled by mutableStateOf(false)
+    var searchProgress by mutableStateOf<SearchProgress?>(null)
+    var searchSummary by mutableStateOf<SearchSummary?>(null)
+    var searchError by mutableStateOf<String?>(null)
+    /** Invalidates callbacks from an older search when it is cancelled or replaced. */
+    internal var searchGeneration = 0
+
     var selected by mutableStateOf<Set<String>>(emptySet())
     var listState by mutableStateOf(LazyListState())
 

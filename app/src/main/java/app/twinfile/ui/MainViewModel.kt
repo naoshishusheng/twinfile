@@ -13,6 +13,8 @@ import app.twinfile.fs.FEntry
 import app.twinfile.fs.FileSource
 import app.twinfile.fs.FsException
 import app.twinfile.fs.Paths
+import app.twinfile.fs.FileSearch
+import app.twinfile.fs.SearchProgress
 import app.twinfile.fs.SortSpec
 import app.twinfile.fs.Volumes
 import app.twinfile.ops.Ops
@@ -26,7 +28,9 @@ import app.twinfile.update.Updater
 import app.twinfile.priv.RootShell
 import app.twinfile.pc.SyncBoardBridge
 import app.twinfile.priv.ShellSource
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import app.twinfile.fs.ZipSource
@@ -56,6 +60,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     override fun onCleared() {
+        searchJobs.values.forEach { it.cancel() }
+        searchJobs.clear()
         archivePasswords.close()
         super.onCleared()
     }
@@ -65,6 +71,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         PaneState(0, app.local) { prefs.showHidden },
         PaneState(1, app.local) { prefs.showHidden },
     )
+    private val searchJobs = mutableMapOf<Int, Job>()
     var focus by mutableIntStateOf(0)
     /** One-line message shown at the bottom (snackbar). */
     var toast by mutableStateOf<String?>(null)
@@ -160,9 +167,112 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         update = null
     }
 
+    // ---- recursive search ----
+
+    /** Starts a name search below the pane's current directory. The user explicitly submits it. */
+    fun startSearch(pane: PaneState, keyword: String = pane.searchQuery) {
+        val query = keyword.trim()
+        if (query.isEmpty()) return say("请输入搜索关键词")
+        if (pane.recentView) return say("请先打开一个文件夹")
+
+        stopSearchJob(pane)
+        val source = pane.source
+        val rootPath = pane.path
+        val generation = pane.searchGeneration
+
+        pane.searchMode = true
+        pane.searchQuery = query
+        pane.searchRootSource = source
+        pane.searchRootPath = rootPath
+        pane.searchResults.clear()
+        pane.searchLoading = true
+        pane.searchCancelled = false
+        pane.searchProgress = SearchProgress(0, 0L, 0, 0)
+        pane.searchSummary = null
+        pane.searchError = null
+        val includeHidden = prefs.showHidden
+
+        val job = viewModelScope.launch {
+            try {
+                val summary = withContext(Dispatchers.IO) {
+                    FileSearch.search(
+                        source = source,
+                        rootPath = rootPath,
+                        keyword = query,
+                        includeHidden = includeHidden,
+                        onResult = { hit ->
+                            withContext(Dispatchers.Main.immediate) {
+                                if (pane.searchGeneration == generation) pane.searchResults.add(hit)
+                            }
+                        },
+                        onProgress = { progress ->
+                            withContext(Dispatchers.Main.immediate) {
+                                if (pane.searchGeneration == generation) pane.searchProgress = progress
+                            }
+                        },
+                    )
+                }
+                if (pane.searchGeneration == generation) {
+                    pane.searchSummary = summary
+                    pane.searchProgress = SearchProgress(
+                        summary.directoriesVisited,
+                        summary.entriesVisited,
+                        summary.matchesFound,
+                        summary.directoriesSkipped,
+                    )
+                    pane.searchLoading = false
+                    pane.searchCancelled = false
+                }
+            } catch (e: CancellationException) {
+                if (pane.searchGeneration == generation) {
+                    pane.searchLoading = false
+                    pane.searchCancelled = true
+                }
+            } catch (e: Exception) {
+                if (pane.searchGeneration == generation) {
+                    pane.searchLoading = false
+                    pane.searchError = e.message ?: "搜索失败：${e.javaClass.simpleName}"
+                    FileLog.w("search $rootPath", e)
+                }
+            } finally {
+                if (pane.searchGeneration == generation) searchJobs.remove(pane.index)
+            }
+        }
+        searchJobs[pane.index] = job
+    }
+
+    /** Stops the active search but keeps the partial results visible. */
+    fun cancelSearch(pane: PaneState) {
+        if (!pane.searchLoading) return
+        stopSearchJob(pane)
+        pane.searchLoading = false
+        pane.searchCancelled = true
+    }
+
+    /** Leaves search mode and discards its transient results. */
+    fun closeSearch(pane: PaneState) {
+        stopSearchJob(pane)
+        pane.searchMode = false
+        pane.searchQuery = ""
+        pane.searchResults.clear()
+        pane.searchRootPath = null
+        pane.searchRootSource = null
+        pane.searchLoading = false
+        pane.searchCancelled = false
+        pane.searchProgress = null
+        pane.searchSummary = null
+        pane.searchError = null
+    }
+
+    private fun stopSearchJob(pane: PaneState) {
+        pane.searchGeneration++
+        searchJobs.remove(pane.index)?.cancel()
+    }
+
     // ---- navigation ----
 
     fun open(pane: PaneState, path: String, requested: FileSource = pane.source, push: Boolean = true, afterLoad: (() -> Unit)? = null) {
+        closeSearch(pane)
         pane.highlightSet = emptySet()
         pane.recentView = false
         val source = route(requested, path)
@@ -368,6 +478,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     /** The other pane jumps to this pane's folder. */
     fun showRecent(pane: PaneState = active) {
+        closeSearch(pane)
         pane.selected = emptySet()
         pane.recentView = true
         if (!prefs.recentHintShown) {
