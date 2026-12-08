@@ -1,6 +1,6 @@
 # 修改说明
 
-基于原版 [TwinFile](https://github.com/copylee711/twinfile) 二次优化的分支，在保留原版功能的基础上进行bug修复、体验优化和操作细节优化。
+基于原版 [TwinFile](https://github.com/copylee711/twinfile) 二次优化的分支，新增**文件搜素**功能，并在保留原版其他功能的基础上进行bug修复、体验优化和操作细节优化。
 
 # 下载
 
