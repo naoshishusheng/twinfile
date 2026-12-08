@@ -145,7 +145,7 @@ fun MainScreen(vm: MainViewModel, navigate: (Screen) -> Unit, openFile: (PaneSta
 
     val active = vm.active
     BackHandler(drawer.isOpen) { scope.launch { drawer.close() } }
-    BackHandler(!drawer.isOpen && active.searchMode) { vm.closeSearch(active) }
+    BackHandler(!drawer.isOpen && active.searchMode && vm.viewer == null) { vm.closeSearch(active) }
     BackHandler(!drawer.isOpen && !active.searchMode && active.selecting) { vm.clearSelection(active) }
     BackHandler(!drawer.isOpen && !active.searchMode && !active.selecting && active.filter.isNotEmpty()) { active.filter = "" }
     BackHandler(!drawer.isOpen && !active.searchMode && !active.recentView && !active.selecting && active.filter.isEmpty() && vm.canGoUp(active) && vm.viewer == null) { vm.up(active) }
