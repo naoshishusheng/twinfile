@@ -19,8 +19,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -33,6 +36,7 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
@@ -42,7 +46,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
-import androidx.compose.runtime.getValue
 import android.view.HapticFeedbackConstants
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -50,7 +53,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.twinfile.fs.FEntry
-import app.twinfile.fs.Paths
+import app.twinfile.fs.SearchHit
 import kotlin.math.abs
 
 const val PARENT_KEY = "\u0000.."
@@ -94,6 +97,9 @@ fun PaneView(
             }
     ) {
         if (showHeader) PaneHeader(vm.label(pane), pane, focused)
+        if (pane.searchMode) {
+            SearchPaneContent(vm, pane, focused, compact)
+        } else {
         // Folder change: the new listing slides in from the side it came from and fades up.
         val slide = remember(pane) { Animatable(0f) }
         LaunchedEffect(pane.navTick) {
@@ -158,6 +164,72 @@ fun PaneView(
                 )
             }
         }
+        } // !pane.searchMode
+    }
+}
+
+@Composable
+private fun SearchPaneContent(vm: MainViewModel, pane: PaneState, focused: Boolean, compact: Boolean) {
+    val twin = LocalTwin.current
+    val listState = rememberLazyListState()
+
+    Column(Modifier.fillMaxSize()) {
+        // The parent row is deliberately outside the LazyColumn: it remains pinned
+        // while the search results scroll, just like a sticky parent entry in a folder.
+        Box(Modifier.fillMaxWidth().background(if (focused) twin.paneFocused else twin.pane)) {
+            ParentRow(compact) {
+                vm.focus = pane.index
+                vm.closeSearch(pane)
+            }
+        }
+
+        LazyColumn(state = listState, modifier = Modifier.weight(1f).fillMaxWidth()) {
+            if (pane.searchResults.isNotEmpty()) {
+                items(pane.searchResults, key = { "${it.source.id}:${it.path}" }) { hit ->
+                    SearchResultRow(hit, compact = compact)
+                }
+            } else if (!pane.searchLoading) {
+                item(key = "\u0000search-empty") {
+                    Box(Modifier.fillMaxWidth().padding(20.dp), contentAlignment = Alignment.Center) {
+                        Text(
+                            when {
+                                pane.searchError != null -> "搜索未能完成"
+                                pane.searchSummary != null || pane.searchCancelled -> "没有找到匹配的文件或文件夹"
+                                else -> "没有搜索结果"
+                            },
+                            color = twin.muted, fontSize = 13.sp, textAlign = TextAlign.Center,
+                        )
+                    }
+                }
+            }
+            item(key = "\u0000search-end") { Spacer(Modifier.height(48.dp)) }
+        }
+    }
+}
+
+@Composable
+private fun SearchResultRow(hit: SearchHit, compact: Boolean) {
+    val twin = LocalTwin.current
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = if (compact) 4.dp else 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        FileIcon(hit.source, hit.parentPath, hit.entry, if (compact) 30.dp else 38.dp)
+        Spacer(Modifier.width(8.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
+            Text(
+                hit.entry.name, fontSize = if (compact) 13.sp else 14.sp, lineHeight = 17.sp,
+                maxLines = 2, overflow = TextOverflow.MiddleEllipsis,
+                color = if (hit.entry.hidden) twin.muted else MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                hit.source.displayPath(hit.parentPath), fontSize = 11.sp, lineHeight = 14.sp,
+                color = twin.muted, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (!hit.entry.isDir) {
+            Text(Format.size(hit.entry.size), fontSize = 11.sp, color = twin.muted)
+        }
     }
 }
 
@@ -179,8 +251,9 @@ private fun PaneHeader(label: String, pane: PaneState, focused: Boolean) {
             color = if (focused) MaterialTheme.colorScheme.onSurface else twin.muted,
             modifier = Modifier.weight(1f),
         )
-        if (pane.filter.isNotBlank()) {
-            Text("筛选", fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
+        when {
+            pane.searchMode -> Text("搜索", fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
+            pane.filter.isNotBlank() -> Text("筛选", fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
         }
     }
 }

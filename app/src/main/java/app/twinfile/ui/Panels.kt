@@ -460,10 +460,40 @@ private fun BookmarkEditor(vm: MainViewModel, b: Bookmark, close: () -> Unit) {
 
 /** Running and finished jobs above the bottom bar. */
 @Composable
-fun OpsPanel() {
-    if (Ops.jobs.isEmpty()) return
+fun OpsPanel(searchPanes: List<PaneState> = emptyList(), onCancelSearch: (PaneState) -> Unit = {}) {
+    val runningSearches = searchPanes.filter { it.searchMode && it.searchLoading }
+    if (Ops.jobs.isEmpty() && runningSearches.isEmpty()) return
     Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Ops.jobs.toList().forEach { JobCard(it) }
+        runningSearches.forEach { SearchJobCard(it, onCancelSearch) }
+    }
+}
+
+/** Search uses the same transient operation-card visual language as transfer/extract jobs. */
+@Composable
+private fun SearchJobCard(pane: PaneState, onCancel: (PaneState) -> Unit) {
+    val twin = LocalTwin.current
+    val progress = pane.searchProgress
+    Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.secondaryContainer) {
+        Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f).padding(vertical = 2.dp)) {
+                    Text("搜索 ${pane.searchQuery}", fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        "已检查 ${progress?.directoriesVisited ?: 0} 个目录 · " +
+                            "${progress?.entriesVisited ?: 0} 个条目 · 找到 ${pane.searchResults.size} 项",
+                        fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, color = twin.muted,
+                    )
+                }
+                IconButton({ onCancel(pane) }, Modifier.size(36.dp)) {
+                    Icon(Icons.Filled.Close, "中断搜索", Modifier.size(18.dp))
+                }
+            }
+            Box(Modifier.padding(end = 8.dp, top = 4.dp)) {
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+            }
+        }
     }
 }
 

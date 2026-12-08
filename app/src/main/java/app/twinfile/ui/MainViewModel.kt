@@ -169,6 +169,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     // ---- recursive search ----
 
+    /** Opens the search UI without starting a scan; the user submits the query explicitly. */
+    fun openSearch(pane: PaneState) {
+        if (pane.recentView) return say("请先打开一个文件夹")
+        if (pane.searchLoading) cancelSearch(pane)
+        // Opening the dialog does not replace the directory listing. Search mode begins
+        // only after the user submits a keyword.
+        pane.searchResults.clear()
+        pane.searchRootSource = pane.source
+        pane.searchRootPath = pane.path
+        pane.searchProgress = null
+        pane.searchSummary = null
+        pane.searchError = null
+        pane.searchCancelled = false
+    }
+
     /** Starts a name search below the pane's current directory. The user explicitly submits it. */
     fun startSearch(pane: PaneState, keyword: String = pane.searchQuery) {
         val query = keyword.trim()
@@ -253,7 +268,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun closeSearch(pane: PaneState) {
         stopSearchJob(pane)
         pane.searchMode = false
-        pane.searchQuery = ""
+        // Keep the last keyword so the next search dialog can reuse it.
         pane.searchResults.clear()
         pane.searchRootPath = null
         pane.searchRootSource = null

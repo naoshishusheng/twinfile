@@ -38,6 +38,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Surface
 import androidx.compose.material3.TextButton
 import androidx.compose.material.icons.filled.ControlPointDuplicate
@@ -108,6 +109,7 @@ sealed interface Dlg {
     data class Rename(val pane: PaneState, val e: FEntry) : Dlg
     data class Jump(val pane: PaneState) : Dlg
     data class Filter(val pane: PaneState) : Dlg
+    data class Search(val pane: PaneState) : Dlg
     data class Sort(val pane: PaneState) : Dlg
     data class Keyword(val pane: PaneState) : Dlg
     data class Props(val pane: PaneState, val entries: List<FEntry>) : Dlg
@@ -138,11 +140,12 @@ fun MainScreen(vm: MainViewModel, navigate: (Screen) -> Unit, openFile: (PaneSta
 
     val active = vm.active
     BackHandler(drawer.isOpen) { scope.launch { drawer.close() } }
-    BackHandler(!drawer.isOpen && active.selecting) { vm.clearSelection(active) }
-    BackHandler(!drawer.isOpen && !active.selecting && active.filter.isNotEmpty()) { active.filter = "" }
-    BackHandler(!drawer.isOpen && !active.recentView && !active.selecting && active.filter.isEmpty() && vm.canGoUp(active) && vm.viewer == null) { vm.up(active) }
+    BackHandler(!drawer.isOpen && active.searchMode) { vm.closeSearch(active) }
+    BackHandler(!drawer.isOpen && !active.searchMode && active.selecting) { vm.clearSelection(active) }
+    BackHandler(!drawer.isOpen && !active.searchMode && !active.selecting && active.filter.isNotEmpty()) { active.filter = "" }
+    BackHandler(!drawer.isOpen && !active.searchMode && !active.recentView && !active.selecting && active.filter.isEmpty() && vm.canGoUp(active) && vm.viewer == null) { vm.up(active) }
 
-    BackHandler(!drawer.isOpen && active.recentView) { active.recentView = false }
+    BackHandler(!drawer.isOpen && !active.searchMode && active.recentView) { active.recentView = false }
 
     ModalNavigationDrawer(
         drawerState = drawer,
@@ -189,9 +192,9 @@ fun MainScreen(vm: MainViewModel, navigate: (Screen) -> Unit, openFile: (PaneSta
                     else PaneView(vm, active, true, onLong(active), { openFile(active, it) },
                         Modifier.weight(1f).fillMaxWidth().padding(horizontal = 6.dp), showHeader = false)
                 }
-                OpsPanel()
-                vm.clip?.let { c -> if (!active.selecting && !active.recentView) PasteBar(vm, c, active) }
-                if (active.selecting) SelectionBar(vm, active, show = { dlg = it })
+                OpsPanel(vm.panes, onCancelSearch = { vm.cancelSearch(it) })
+                vm.clip?.let { c -> if (!active.selecting && !active.recentView && !active.searchMode) PasteBar(vm, c, active) }
+                if (active.selecting && !active.searchMode) SelectionBar(vm, active, show = { dlg = it })
                 else BottomBar(vm, active, show = { dlg = it }, sheet = sheet, recent = { vm.showRecent() })
             }
             BookmarkPanel(vm, sheet)
@@ -236,6 +239,16 @@ fun DialogHost(vm: MainViewModel, d: Dlg, close: () -> Unit, show: (Dlg) -> Unit
                 // Resolve links such as /sdcard so volume features (trash, usage) apply.
                 if (d.pane.source === vm.app.local) path = runCatching { File(path).canonicalPath }.getOrDefault(path)
                 vm.jump(d.pane, path)
+            }),
+        )
+        is Dlg.Search -> InputDialog(
+            "搜索文件名", d.pane.searchQuery,
+            hint = "输入关键词",
+            onDismiss = close,
+            buttons = listOf("搜索" to { keyword: String ->
+                d.pane.searchQuery = keyword
+                vm.startSearch(d.pane, keyword)
+                close()
             }),
         )
         is Dlg.Filter -> InputDialog(
@@ -344,16 +357,32 @@ private fun TopBar(vm: MainViewModel, onMenu: () -> Unit, show: (Dlg) -> Unit, n
                 Text("本地文件聚合", Modifier.padding(start = 6.dp), fontSize = 12.sp, color = twin.muted)
             } else {
                 Breadcrumb(vm, pane, onLong = { show(Dlg.Jump(pane)) })
-                val dirs = pane.visible.count { it.isDir }
-                val files = pane.visible.size - dirs
-                val parts = buildList {
-                    add("$dirs 个文件夹")
-                    add("$files 个文件")
-                    if (pane.selecting) add("已选 ${pane.selected.size}")
-                    usage?.let { (u, t) -> if (t > 0) add("${Format.size(u)} / ${Format.size(t)}") }
+                if (pane.searchMode) {
+                    val summary = pane.searchSummary
+                    val status = when {
+                        pane.searchLoading -> "正在搜索 · 已找到 ${pane.searchResults.size} 项"
+                        pane.searchError != null -> "搜索失败 · 已找到 ${pane.searchResults.size} 项"
+                        pane.searchCancelled -> "搜索已中断 · 已找到 ${pane.searchResults.size} 项"
+                        summary != null -> "搜索完成 · ${summary.matchesFound} 项" +
+                            if (summary.directoriesSkipped > 0) " · 跳过 ${summary.directoriesSkipped} 个目录" else ""
+                        else -> "搜索结果 · ${pane.searchResults.size} 项"
+                    }
+                    Text(status, Modifier.padding(start = 6.dp), fontSize = 12.sp, color = twin.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                } else {
+                    val dirs = pane.visible.count { it.isDir }
+                    val files = pane.visible.size - dirs
+                    val parts = buildList {
+                        add("$dirs 个文件夹")
+                        add("$files 个文件")
+                        if (pane.selecting) add("已选 ${pane.selected.size}")
+                        usage?.let { (u, t) -> if (t > 0) add("${Format.size(u)} / ${Format.size(t)}") }
+                    }
+                    Text(parts.joinToString(" · "), Modifier.padding(start = 6.dp), fontSize = 12.sp, color = twin.muted, maxLines = 1)
                 }
-                Text(parts.joinToString(" · "), Modifier.padding(start = 6.dp), fontSize = 12.sp, color = twin.muted, maxLines = 1)
             }
+        }
+        if (!pane.recentView && !pane.searchMode) {
+            IconButton({ vm.openSearch(pane); show(Dlg.Search(pane)) }) { Icon(Icons.Filled.Search, "搜索") }
         }
         Box {
             IconButton({ menu = true }) { Icon(Icons.Filled.MoreVert, "更多") }
@@ -389,27 +418,37 @@ private fun TopBar(vm: MainViewModel, onMenu: () -> Unit, show: (Dlg) -> Unit, n
 @Composable
 private fun Breadcrumb(vm: MainViewModel, pane: PaneState, onLong: () -> Unit) {
     val twin = LocalTwin.current
-    val crumbs = vm.crumbs(pane)
+    val realCrumbs = vm.crumbs(pane)
+    val crumbs = if (pane.searchMode) realCrumbs + ("搜索" to "\u0000search") else realCrumbs
     val state = rememberLazyListState()
     val scope = rememberCoroutineScope()
-    // Keep the current folder in view.
-    LaunchedEffect(pane.path, pane.source) { state.scrollToItem(crumbs.lastIndex) }
+    // Keep the current virtual or real location in view.
+    LaunchedEffect(pane.path, pane.source, pane.searchMode) { state.scrollToItem(crumbs.lastIndex) }
     LazyRow(state = state, verticalAlignment = Alignment.CenterVertically) {
         itemsIndexed(crumbs, key = { _, c -> c.second }) { i, (label, path) ->
+            val isSearchCrumb = path == "\u0000search"
             val last = i == crumbs.lastIndex
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (i > 0) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(16.dp), tint = twin.muted)
                 Text(
                     label,
                     Modifier.clip(RoundedCornerShape(6.dp))
-                        .combinedClickable(onLongClick = onLong) {
-                            if (!last) vm.open(pane, path)
-                            else scope.launch { pane.listState.animateScrollToItem(0) } // current folder: back to top
+                        .combinedClickable(onLongClick = { if (!isSearchCrumb) onLong() }) {
+                            when {
+                                isSearchCrumb -> Unit
+                                !last -> vm.open(pane, path)
+                                pane.searchMode -> Unit
+                                else -> scope.launch { pane.listState.animateScrollToItem(0) }
+                            }
                         }
                         .padding(horizontal = 6.dp, vertical = 3.dp),
                     fontSize = if (last) 16.sp else 14.sp,
                     fontWeight = if (last) FontWeight.SemiBold else FontWeight.Normal,
-                    color = if (last) MaterialTheme.colorScheme.onSurface else twin.muted,
+                    color = when {
+                        isSearchCrumb -> MaterialTheme.colorScheme.primary
+                        last -> MaterialTheme.colorScheme.onSurface
+                        else -> twin.muted
+                    },
                     maxLines = 1,
                 )
             }
