@@ -117,6 +117,7 @@ sealed interface Dlg {
     data class Delete(val pane: PaneState, val entries: List<FEntry>) : Dlg
     data class SearchDelete(val pane: PaneState, val hits: List<app.twinfile.fs.SearchHit>) : Dlg
     data class SearchMenu(val pane: PaneState, val hits: List<app.twinfile.fs.SearchHit>) : Dlg
+    data class SearchProps(val hits: List<app.twinfile.fs.SearchHit>) : Dlg
     data class Menu(
         val pane: PaneState,
         val entries: List<FEntry>,
@@ -332,6 +333,7 @@ fun DialogHost(vm: MainViewModel, d: Dlg, close: () -> Unit, show: (Dlg) -> Unit
             initialSort = if (d.pane.searchMode) d.pane.searchSort else d.pane.sort,
         )
         is Dlg.Props -> PropertiesDialog(d.pane.source, d.pane.path, d.entries, close)
+        is Dlg.SearchProps -> SearchPropertiesDialog(d.hits, close)
         is Dlg.SearchDelete -> AlertDialog(
             onDismissRequest = close,
             title = { Text("删除 ${d.hits.size} 项？") },
@@ -341,12 +343,18 @@ fun DialogHost(vm: MainViewModel, d: Dlg, close: () -> Unit, show: (Dlg) -> Unit
         )
         is Dlg.SearchMenu -> {
             val hits = d.hits
+            val p = d.pane
             val actions = buildList {
                 if (vm.prefs.dualPane) {
-                    add(MenuAction("复制 →", Icons.Filled.ContentCopy) {
+                    val arrow = when (p) {
+                        vm.panes[0] -> " →"
+                        vm.panes[1] -> " ←"
+                        else -> ""
+                    }
+                    add(MenuAction("复制$arrow", Icons.Filled.ContentCopy) {
                         vm.transferSearchHits(d.pane, hits, move = false)
                     })
-                    add(MenuAction("移动 →", Icons.AutoMirrored.Filled.DriveFileMove) {
+                    add(MenuAction("移动$arrow", Icons.AutoMirrored.Filled.DriveFileMove) {
                         vm.transferSearchHits(d.pane, hits, move = true)
                     })
                 } else {
@@ -359,6 +367,9 @@ fun DialogHost(vm: MainViewModel, d: Dlg, close: () -> Unit, show: (Dlg) -> Unit
                 }
                 add(MenuAction("删除", Icons.Filled.Delete) {
                     show(Dlg.SearchDelete(d.pane, hits))
+                })
+                add(MenuAction("属性", Icons.Filled.Info) {
+                    show(Dlg.SearchProps(hits))
                 })
                 add(MenuAction("复制路径", Icons.Filled.Link) {
                     val paths = hits.joinToString("\n") { hit ->
@@ -401,7 +412,11 @@ fun DialogHost(vm: MainViewModel, d: Dlg, close: () -> Unit, show: (Dlg) -> Unit
                 if (searchHit != null) {
                     add(MenuAction("定位", Icons.Filled.MyLocation) { vm.locateSearchHit(p, searchHit, inOtherPane = false); close() })
                     if (vm.prefs.dualPane) {
-                        val arrow = if (p.index == 0) " →" else " ←"
+                        val arrow = when (p) {
+                            vm.panes[0] -> " →"
+                            vm.panes[1] -> " ←"
+                            else -> ""
+                        }
                         add(MenuAction("定位$arrow", Icons.Filled.MyLocation) { vm.locateSearchHit(p, searchHit, inOtherPane = true); close() })
                     }
                 }

@@ -313,6 +313,100 @@ fun PropertiesDialog(source: FileSource, dir: String, entries: List<FEntry>, onD
     )
 }
 
+/**
+ * Properties for multiple search hits.
+ * Each hit retains its own FileSource and full path.
+ * The common parent location is intentionally omitted.
+ */
+@Composable
+fun SearchPropertiesDialog(
+    hits: List<app.twinfile.fs.SearchHit>,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    // 递归统计所有选中项目的大小和文件数量
+    val total by androidx.compose.runtime.produceState(
+        Triple(0L, 0, 0) to false,
+        hits
+    ) {
+        withContext(Dispatchers.IO) {
+            var bytes = 0L
+            var files = 0
+            var dirs = 0
+            suspend fun walk(
+                source: FileSource,
+                path: String,
+                entry: FEntry
+            ) {
+                if (!coroutineContext.isActive) return
+                if (entry.isDir) {
+                    dirs++
+                    val children = runCatching {
+                        source.list(path)
+                    }.getOrDefault(emptyList())
+                    for (child in children) {
+                        walk(
+                            source,
+                            Paths.join(path, child.pathName),
+                            child
+                        )
+                    }
+                    value = Triple(bytes, files, dirs) to false
+                } else {
+                    files++
+                    bytes += maxOf(0L, entry.size)
+                }
+            }
+            for (hit in hits) {
+                walk(hit.source, hit.path, hit.entry)
+            }
+            value = Triple(bytes, files, dirs) to true
+        }
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text("属性")
+        },
+        text = {
+            Column(
+                Modifier.verticalScroll(rememberScrollState())
+            ) {
+                Prop("项目", "${hits.size} 项")
+                val (t, done) = total
+                val (bytes, files, dirs) = t
+                Prop(
+                    "大小",
+                    "${Format.size(bytes)}（${Format.bytesExact(bytes)}）" +
+                            if (done) "" else " …"
+                )
+
+                if (hits.any { it.entry.isDir }) {
+                    Prop(
+                        "包含",
+                        "$files 个文件，${(dirs - hits.count { it.entry.isDir }).coerceAtLeast(0)} 个文件夹"
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("关闭")
+            }
+        },
+        dismissButton = {
+            TextButton({
+                val paths = hits.joinToString("\n") { hit ->
+                    hit.source.displayPath(hit.path)
+                }
+                copyText(context, paths)
+            }) {
+                Text("复制路径")
+            }
+        }
+    )
+}
+
 @Composable
 private fun Prop(label: String, value: String) {
     Row(Modifier.padding(vertical = 3.dp)) {
