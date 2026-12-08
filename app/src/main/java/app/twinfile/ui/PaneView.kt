@@ -140,6 +140,7 @@ fun PaneView(
                     FileRow(
                         vm, pane, e, compact,
                         selected = e.pathName in pane.selected,
+                        swipeOffset = if (pane.swipeKey == e.pathName) pane.swipeOffset else 0f,
                         onClick = {
                             vm.focus = pane.index
                             when {
@@ -183,8 +184,11 @@ private fun SearchPaneContent(
     // identity of the first visible result. New matches may be inserted before the
     // viewport by sorting; following the same file would make the distance from the
     // top drift as those matches arrive.
-    val listState = rememberLazyListState()
+    val listState = pane.searchListState
 
+    val touchSlop = LocalViewConfiguration.current.touchSlop
+    val view = LocalView.current
+    val enterPx = with(LocalDensity.current) { 56.dp.toPx() }
     Column(Modifier.fillMaxSize()) {
         // The parent row is deliberately outside the LazyColumn: it remains pinned
         // while the search results scroll, just like a sticky parent entry in a folder.
@@ -195,16 +199,42 @@ private fun SearchPaneContent(
             }
         }
 
-        LazyColumn(state = listState, modifier = Modifier.weight(1f).fillMaxWidth()) {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.weight(1f).fillMaxWidth().pointerInput(pane) {
+                swipeSelect(
+                    listState, touchSlop, enterPx,
+                    selecting = { pane.searchSelected.isNotEmpty() },
+                    isSelected = { indexKey ->
+                        indexKey.toIntOrNull()?.let { pane.sortedSearchResults.getOrNull(it) }
+                            ?.let { pane.searchKey(it) in pane.searchSelected } ?: false
+                    },
+                    onFocus = { vm.focus = pane.index },
+                    onDrag = { indexKey, dx -> pane.swipeKey = indexKey; pane.swipeOffset = dx },
+                    onEnter = { view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) },
+                    set = { indexKey, on ->
+                        indexKey.toIntOrNull()?.let { pane.sortedSearchResults.getOrNull(it) }
+                            ?.let { vm.selectSearchHit(pane, pane.searchKey(it), on) }
+                    },
+                )
+            },
+        ) {
             if (pane.sortedSearchResults.isNotEmpty()) {
-                // No stable item keys: retain the same absolute index/offset when
-                // progressively discovered results are re-sorted.
-                items(pane.sortedSearchResults) { hit ->
+                // Positional keys deliberately preserve the list's absolute index/offset
+                // when results are appended or re-sorted. Gesture selection resolves the
+                // index to the current SearchHit, then stores its source-qualified identity.
+                items(pane.sortedSearchResults.size, key = { it.toString() }) { index ->
+                    val hit = pane.sortedSearchResults[index]
+                    val hitKey = pane.searchKey(hit)
+                    val gestureKey = index.toString()
                     SearchResultRow(
-                        hit, compact = compact,
+                        hit, compact = compact, selected = hitKey in pane.searchSelected,
+                        swipeOffset = if (pane.swipeKey == gestureKey) pane.swipeOffset else 0f,
                         onClick = {
                             vm.focus = pane.index
-                            if (hit.entry.isDir) {
+                            if (pane.selecting) {
+                                vm.selectSearchHit(pane, hitKey, hitKey !in pane.searchSelected)
+                            } else if (hit.entry.isDir) {
                                 vm.open(pane, hit.path, hit.source)
                             } else {
                                 // Open the file using its real source/parent context without
@@ -248,12 +278,16 @@ private fun SearchPaneContent(
 private fun SearchResultRow(
     hit: SearchHit,
     compact: Boolean,
+    selected: Boolean,
+    swipeOffset: Float,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
 ) {
     val twin = LocalTwin.current
     Row(
         Modifier.fillMaxWidth()
+            .graphicsLayer { translationX = swipeOffset }
+            .background(if (selected) twin.selection else androidx.compose.ui.graphics.Color.Transparent)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(horizontal = 8.dp, vertical = if (compact) 4.dp else 7.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -264,7 +298,7 @@ private fun SearchResultRow(
             Text(
                 hit.entry.name, fontSize = if (compact) 13.sp else 14.sp, lineHeight = 17.sp,
                 maxLines = 2, overflow = TextOverflow.MiddleEllipsis,
-                color = if (hit.entry.hidden) twin.muted else MaterialTheme.colorScheme.onSurface,
+                color = if (hit.hidden) twin.muted else MaterialTheme.colorScheme.onSurface,
             )
             Text(
                 hit.source.displayPath(hit.parentPath), fontSize = 11.sp, lineHeight = 14.sp,
@@ -296,6 +330,7 @@ private fun PaneHeader(label: String, pane: PaneState, focused: Boolean) {
             modifier = Modifier.weight(1f),
         )
         when {
+            pane.searchMode && pane.searchFilter.isNotBlank() -> Text("搜索筛选", fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
             pane.searchMode -> Text("搜索", fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
             pane.filter.isNotBlank() -> Text("筛选", fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
         }
@@ -324,6 +359,7 @@ private fun FileRow(
     e: FEntry,
     compact: Boolean,
     selected: Boolean,
+    swipeOffset: Float,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
 ) {
@@ -335,7 +371,7 @@ private fun FileRow(
     // Follows the finger while a sideways drag is about to start selection, then springs back.
     val held = pane.swipeKey == e.pathName
     val shift by animateFloatAsState(
-        if (held) pane.swipeOffset else 0f,
+        if (held) swipeOffset else 0f,
         if (held) snap() else spring(dampingRatio = 0.6f, stiffness = 600f),
         label = "swipe",
     )
@@ -397,7 +433,11 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.swipeSel
 ) {
     fun keyAt(y: Float): Pair<Int, String>? {
         val item = list.layoutInfo.visibleItemsInfo.firstOrNull { y >= it.offset && y < it.offset + it.size } ?: return null
-        val key = item.key as? String ?: return null
+        val key = when (val raw = item.key) {
+            is String -> raw
+            is Int -> raw.toString()
+            else -> return null
+        }
         if (key.startsWith("\u0000")) return null
         return item.index to key
     }

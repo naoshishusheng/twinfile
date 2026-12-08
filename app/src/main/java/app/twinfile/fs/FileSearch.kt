@@ -11,7 +11,10 @@ data class SearchHit(
     /** Directory containing [entry]. */
     val parentPath: String,
     val entry: FEntry,
+    /** True when any directory between the search root and this item is hidden. */
+    val hiddenAncestor: Boolean = false,
 ) {
+    val hidden: Boolean get() = hiddenAncestor || entry.hidden
     /** Full source path; do not rebuild this from [entry.name] (ID-backed sources use pathName). */
     val path: String get() = Paths.join(parentPath, entry.pathName)
 }
@@ -55,9 +58,9 @@ object FileSearch {
         // The caller passes the pane's already-resolved source path. Do not resolve it again:
         // ID-backed sources (for example cloud drives) would otherwise make an extra request.
         val root = rootPath
-        val pending = ArrayDeque<String>()
+        val pending = ArrayDeque<Pair<String, Boolean>>()
         val visited = HashSet<String>()
-        pending.addLast(root)
+        pending.addLast(root to false)
 
         var directoriesVisited = 0
         var entriesVisited = 0L
@@ -66,7 +69,7 @@ object FileSearch {
 
         while (pending.isNotEmpty()) {
             currentCoroutineContext().ensureActive()
-            val dir = pending.removeFirst()
+            val (dir, hiddenAncestor) = pending.removeFirst()
             // Use the source's path identity. This also prevents accidental loops if a source
             // exposes the same directory through more than one traversal route.
             if (!visited.add(dir)) continue
@@ -89,17 +92,18 @@ object FileSearch {
                 currentCoroutineContext().ensureActive()
                 entriesVisited++
 
-                // Match only entries visible under the current hidden-file preference. Hidden
-                // directories are not traversed when hidden entries are excluded.
-                if (includeHidden || !entry.hidden) {
+                // Carry hidden ancestry with each traversal node. This lets the UI toggle
+                // hidden visibility against the already collected result snapshot.
+                val hidden = hiddenAncestor || entry.hidden
+                if (includeHidden || !hidden) {
                     if (entry.name.contains(query, ignoreCase = true)) {
-                        onResult(SearchHit(source, dir, entry))
+                        onResult(SearchHit(source, dir, entry, hiddenAncestor))
                         matchesFound++
                     }
 
                     // Never follow links: a link may point to an ancestor and create a cycle.
                     if (entry.isDir && !entry.isLink) {
-                        pending.addLast(Paths.join(dir, entry.pathName))
+                        pending.addLast(Paths.join(dir, entry.pathName) to hidden)
                     }
                 }
             }

@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.lifecycle.viewModelScope
 import app.twinfile.Bookmark
 import app.twinfile.TwinApp
@@ -196,17 +197,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val generation = pane.searchGeneration
 
         pane.searchMode = true
+        pane.searchSelected = emptySet()
         pane.searchSort = pane.sort
         pane.searchQuery = query
         pane.searchRootSource = source
         pane.searchRootPath = rootPath
         pane.searchResults.clear()
+        // A newly submitted search always begins at the top. Subsequent result arrivals
+        // keep the user's numeric scroll position through positional item keys.
+        pane.searchListState = LazyListState()
         pane.searchLoading = true
         pane.searchCancelled = false
         pane.searchProgress = SearchProgress(0, 0L, 0, 0)
         pane.searchSummary = null
         pane.searchError = null
-        val includeHidden = prefs.showHidden
+        // Keep hidden entries in the scan snapshot. Visibility is applied client-side so
+        // changing the global preference never restarts an in-progress search.
+        val includeHidden = true
 
         val job = viewModelScope.launch {
             try {
@@ -269,6 +276,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun closeSearch(pane: PaneState) {
         stopSearchJob(pane)
         pane.searchMode = false
+        pane.searchSelected = emptySet()
         // Keep the last keyword so the next search dialog can reuse it.
         pane.searchResults.clear()
         pane.searchRootPath = null
@@ -509,14 +517,52 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun swapPanes() {
-        val aRecent = panes[0].recentView
-        val bRecent = panes[1].recentView
-        val a = panes[0].loc
-        val b = panes[1].loc
-        go(panes[0], b)
-        go(panes[1], a)
-        panes[0].recentView = bRecent
-        panes[1].recentView = aRecent
+        val a = panes[0]
+        val b = panes[1]
+        // A running search is tied to its original pane object. Stop both jobs but retain
+        // their partial results; the swapped pane will continue to display that snapshot.
+        val aWasSearching = a.searchLoading
+        val bWasSearching = b.searchLoading
+        val aWasCancelled = a.searchCancelled
+        val bWasCancelled = b.searchCancelled
+        stopSearchJob(a)
+        stopSearchJob(b)
+
+        fun <T> swap(getA: () -> T, setA: (T) -> Unit, getB: () -> T, setB: (T) -> Unit) {
+            val av = getA(); val bv = getB(); setA(bv); setB(av)
+        }
+        swap({ a.source }, { a.source = it }, { b.source }, { b.source = it })
+        swap({ a.path }, { a.path = it }, { b.path }, { b.path = it })
+        swap({ a.raw }, { a.raw = it }, { b.raw }, { b.raw = it })
+        swap({ a.loading }, { a.loading = it }, { b.loading }, { b.loading = it })
+        swap({ a.error }, { a.error = it }, { b.error }, { b.error = it })
+        swap({ a.sort }, { a.sort = it }, { b.sort }, { b.sort = it })
+        swap({ a.filter }, { a.filter = it }, { b.filter }, { b.filter = it })
+        swap({ a.listState }, { a.listState = it }, { b.listState }, { b.listState = it })
+        swap({ a.searchListState }, { a.searchListState = it }, { b.searchListState }, { b.searchListState = it })
+        swap({ a.recentView }, { a.recentView = it }, { b.recentView }, { b.recentView = it })
+        swap({ a.selected }, { a.selected = it }, { b.selected }, { b.selected = it })
+
+        swap({ a.searchMode }, { a.searchMode = it }, { b.searchMode }, { b.searchMode = it })
+        swap({ a.searchQuery }, { a.searchQuery = it }, { b.searchQuery }, { b.searchQuery = it })
+        swap({ a.searchFilter }, { a.searchFilter = it }, { b.searchFilter }, { b.searchFilter = it })
+        swap({ a.searchSort }, { a.searchSort = it }, { b.searchSort }, { b.searchSort = it })
+        val aHits = a.searchResults.toList(); val bHits = b.searchResults.toList()
+        a.searchResults.clear(); a.searchResults.addAll(bHits)
+        b.searchResults.clear(); b.searchResults.addAll(aHits)
+        swap({ a.searchSelected }, { a.searchSelected = it }, { b.searchSelected }, { b.searchSelected = it })
+        swap({ a.searchRootPath }, { a.searchRootPath = it }, { b.searchRootPath }, { b.searchRootPath = it })
+        swap({ a.searchRootSource }, { a.searchRootSource = it }, { b.searchRootSource }, { b.searchRootSource = it })
+        swap({ a.searchProgress }, { a.searchProgress = it }, { b.searchProgress }, { b.searchProgress = it })
+        swap({ a.searchSummary }, { a.searchSummary = it }, { b.searchSummary }, { b.searchSummary = it })
+        swap({ a.searchError }, { a.searchError = it }, { b.searchError }, { b.searchError = it })
+        a.searchLoading = false
+        b.searchLoading = false
+        a.swipeKey = null; a.swipeOffset = 0f
+        b.swipeKey = null; b.swipeOffset = 0f
+        // Cancellation status follows the corresponding search snapshot.
+        a.searchCancelled = bWasCancelled || bWasSearching
+        b.searchCancelled = aWasCancelled || aWasSearching
     }
 
     fun enter(pane: PaneState, e: FEntry) {
@@ -722,19 +768,90 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun selectAll(pane: PaneState) {
-        pane.selected = pane.visible.map { it.pathName }.toSet()
+        if (pane.searchMode) pane.searchSelected = pane.sortedSearchResults.map { pane.searchKey(it) }.toSet()
+        else pane.selected = pane.visible.map { it.pathName }.toSet()
     }
 
     fun invert(pane: PaneState) {
-        pane.selected = pane.visible.map { it.pathName }.toSet() - pane.selected
+        if (pane.searchMode) pane.searchSelected = pane.sortedSearchResults.map { pane.searchKey(it) }.toSet() - pane.searchSelected
+        else pane.selected = pane.visible.map { it.pathName }.toSet() - pane.selected
     }
 
     fun clearSelection(pane: PaneState) {
         pane.selected = emptySet()
+        pane.searchSelected = emptySet()
+    }
+
+    fun selectSearchHit(pane: PaneState, key: String, on: Boolean) {
+        pane.searchSelected = if (on) pane.searchSelected + key else pane.searchSelected - key
+    }
+
+    /** Batch operations over heterogeneous search results retain each hit's real source and parent. */
+    fun transferSearchHits(pane: PaneState, hits: List<app.twinfile.fs.SearchHit>, move: Boolean) {
+        transferSearchHitsTo(pane, hits, other, move)
+    }
+
+    private fun transferSearchHitsTo(
+        pane: PaneState,
+        hits: List<app.twinfile.fs.SearchHit>,
+        target: PaneState,
+        move: Boolean,
+    ) {
+        if (hits.isEmpty()) return
+        if (target.recentView) return say("请先在目标栏打开文件夹")
+        if (hits.any { hit ->
+                hit.source === target.source && (
+                    (move && hit.parentPath == target.path) ||
+                    (hit.entry.isDir && Paths.isInside(target.path, hit.path))
+                )
+            }) return say("不能将项目移动到自身或其子目录")
+        pane.searchSelected = emptySet()
+        val groups = hits.groupBy { it.source to it.parentPath }
+        val verb = if (move) "移动" else "复制"
+        val created = linkedSetOf<String>()
+        Ops.start("$verb ${hits.size} 项到 ${target.source.label(target.path)}", { job ->
+            for ((origin, group) in groups) {
+                if (job.stats.cancelled) break
+                val paths = group.map { it.path }
+                created += Transfer(origin.first, paths, target.source, target.path, move, prefs.keepMtime, job.stats) { job.ask(it) }.run()
+            }
+        }) {
+            viewModelScope.launch {
+                groups.forEach { (origin, group) -> group.map { it.parentPath }.distinct().forEach { refreshShowing(origin.first, it) } }
+                refreshShowing(target.source, target.path)
+                applyHighlight(target, created)
+                if (move) searchClip = null
+            }
+        }
+    }
+
+    fun deleteSearchHits(pane: PaneState, hits: List<app.twinfile.fs.SearchHit>) {
+        if (hits.isEmpty()) return
+        pane.searchSelected = emptySet()
+        val groups = hits.groupBy { it.source }
+        Ops.start("删除 ${hits.size} 项", { job ->
+            job.stats.totalFiles = hits.size
+            for (hit in hits) {
+                if (job.stats.cancelled) break
+                val path = hit.path
+                job.stats.current = hit.source.label(path)
+                hit.source.delete(path) { _, name -> job.stats.current = name; !job.stats.cancelled }
+                job.stats.doneFiles++
+            }
+        }) { viewModelScope.launch {
+            hits.forEach { hit -> pane.searchResults.remove(hit) }
+            groups.forEach { (source, sourceHits) -> sourceHits.map { it.parentPath }.distinct().forEach { refreshShowing(source, it) } }
+        } }
     }
 
     /** Selects everything between the first and last selected items. */
     fun selectRange(pane: PaneState) {
+        if (pane.searchMode) {
+            val idx = pane.sortedSearchResults.withIndex().filter { pane.searchKey(it.value) in pane.searchSelected }.map { it.index }
+            if (idx.size < 2) { say("先选中两个项目，再选择它们之间的全部"); return }
+            pane.searchSelected = pane.sortedSearchResults.subList(idx.first(), idx.last() + 1).map { pane.searchKey(it) }.toSet()
+            return
+        }
         val idx = pane.visible.withIndex().filter { it.value.pathName in pane.selected }.map { it.index }
         if (idx.size < 2) {
             say("先选中两个文件，再选择它们之间的全部")
@@ -747,6 +864,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Selects files modified in the same day/week/... as the already selected ones. */
     fun selectSamePeriod(pane: PaneState, period: Period) {
+        if (pane.searchMode) {
+            val ref = pane.selectedSearchHits().ifEmpty { say("先选中一个项目作为参照"); return }
+            fun periodKey(t: Long): Int {
+                val c = Calendar.getInstance().apply { timeInMillis = t }
+                val y = c.get(Calendar.YEAR)
+                return when (period) {
+                    Period.DAY -> y * 1000 + c.get(Calendar.DAY_OF_YEAR)
+                    Period.WEEK -> c.get(Calendar.YEAR) * 100 + c.get(Calendar.WEEK_OF_YEAR)
+                    Period.MONTH -> y * 100 + c.get(Calendar.MONTH)
+                    Period.YEAR -> y
+                }
+            }
+            val keys = ref.map { periodKey(it.entry.mtime) }.toSet()
+            pane.searchSelected = pane.searchSelected + pane.sortedSearchResults.filter { periodKey(it.entry.mtime) in keys }.map { pane.searchKey(it) }
+            return
+        }
         val ref = pane.selectedEntries().ifEmpty {
             say("先选中一个文件作为参照")
             return
@@ -767,7 +900,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun selectByKeyword(pane: PaneState, keyword: String) {
         if (keyword.isBlank()) return
-        pane.selected = pane.selected + pane.visible.filter { it.name.contains(keyword, true) }.map { it.pathName }
+        if (pane.searchMode) pane.searchSelected = pane.searchSelected + pane.sortedSearchResults.filter { it.entry.name.contains(keyword, true) }.map { pane.searchKey(it) }
+        else pane.selected = pane.selected + pane.visible.filter { it.name.contains(keyword, true) }.map { it.pathName }
     }
 
     // ---- file operations ----
@@ -917,14 +1051,28 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     data class Clip(val source: FileSource, val dir: String, val entries: List<FEntry>, val move: Boolean)
 
     var clip by mutableStateOf<Clip?>(null)
+    data class SearchClip(val hits: List<app.twinfile.fs.SearchHit>, val move: Boolean)
+    var searchClip by mutableStateOf<SearchClip?>(null)
+
+    fun toSearchClip(pane: PaneState, hits: List<app.twinfile.fs.SearchHit>, move: Boolean) {
+        if (hits.isEmpty()) return
+        clip = null
+        searchClip = SearchClip(hits.toList(), move)
+        pane.searchSelected = emptySet()
+    }
 
     fun toClip(pane: PaneState, entries: List<FEntry>, move: Boolean) {
+        searchClip = null
         clip = Clip(pane.source, pane.path, entries, move)
         pane.selected = emptySet()
     }
 
     fun paste(pane: PaneState) {
         if (pane.recentView) return say("请先打开目标文件夹")
+        searchClip?.let { pending ->
+            transferSearchHitsTo(pane, pending.hits, pane, pending.move)
+            return
+        }
         val c = clip ?: return
         val sameDir = (c.source === pane.source && c.dir == pane.path)
 

@@ -57,6 +57,7 @@ import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material.icons.filled.Unarchive
 import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -114,6 +115,7 @@ sealed interface Dlg {
     data class Keyword(val pane: PaneState) : Dlg
     data class Props(val pane: PaneState, val entries: List<FEntry>) : Dlg
     data class Delete(val pane: PaneState, val entries: List<FEntry>) : Dlg
+    data class SearchDelete(val pane: PaneState, val hits: List<app.twinfile.fs.SearchHit>) : Dlg
     data class Menu(
         val pane: PaneState,
         val entries: List<FEntry>,
@@ -145,7 +147,8 @@ fun MainScreen(vm: MainViewModel, navigate: (Screen) -> Unit, openFile: (PaneSta
 
     val active = vm.active
     BackHandler(drawer.isOpen) { scope.launch { drawer.close() } }
-    BackHandler(!drawer.isOpen && active.searchMode && vm.viewer == null) { vm.closeSearch(active) }
+    BackHandler(!drawer.isOpen && active.searchMode && active.selecting && vm.viewer == null) { vm.clearSelection(active) }
+    BackHandler(!drawer.isOpen && active.searchMode && vm.viewer == null && !active.selecting) { vm.closeSearch(active) }
     BackHandler(!drawer.isOpen && !active.searchMode && active.selecting) { vm.clearSelection(active) }
     BackHandler(!drawer.isOpen && !active.searchMode && !active.selecting && active.filter.isNotEmpty()) { active.filter = "" }
     BackHandler(!drawer.isOpen && !active.searchMode && !active.recentView && !active.selecting && active.filter.isEmpty() && vm.canGoUp(active) && vm.viewer == null) { vm.up(active) }
@@ -207,7 +210,8 @@ fun MainScreen(vm: MainViewModel, navigate: (Screen) -> Unit, openFile: (PaneSta
                 }
                 OpsPanel(vm.panes, onCancelSearch = { vm.cancelSearch(it) })
                 vm.clip?.let { c -> if (!active.selecting && !active.recentView && !active.searchMode) PasteBar(vm, c, active) }
-                if (active.selecting && !active.searchMode) SelectionBar(vm, active, show = { dlg = it })
+                vm.searchClip?.let { c -> if (!active.selecting && !active.recentView && !active.searchMode) SearchPasteBar(vm, c, active) }
+                if (active.selecting) { if (active.searchMode) SearchSelectionBar(vm, active, show = { dlg = it }) else SelectionBar(vm, active, show = { dlg = it }) }
                 else BottomBar(vm, active, show = { dlg = it }, sheet = sheet, recent = { vm.showRecent() })
             }
             BookmarkPanel(vm, sheet)
@@ -265,9 +269,17 @@ fun DialogHost(vm: MainViewModel, d: Dlg, close: () -> Unit, show: (Dlg) -> Unit
             }),
         )
         is Dlg.Filter -> InputDialog(
-            "过滤当前文件夹", d.pane.filter, hint = "文件名包含…", onDismiss = close,
-            leftButton = "清除" to { _: String -> d.pane.filter = ""; close() },
-            buttons = listOf("确定" to { f: String -> d.pane.filter = f.trim(); close() }),
+            if (d.pane.searchMode) "过滤此次搜索" else "过滤当前文件夹",
+            if (d.pane.searchMode) d.pane.searchFilter else d.pane.filter,
+            hint = "文件名包含…", onDismiss = close,
+            leftButton = "清除" to { _: String ->
+                if (d.pane.searchMode) d.pane.searchFilter = "" else d.pane.filter = ""
+                close()
+            },
+            buttons = listOf("确定" to { f: String ->
+                if (d.pane.searchMode) d.pane.searchFilter = f.trim() else d.pane.filter = f.trim()
+                close()
+            }),
         )
         is Dlg.Keyword -> InputDialog(
             "按关键词选择", hint = "文件名包含…", onDismiss = close,
@@ -290,6 +302,13 @@ fun DialogHost(vm: MainViewModel, d: Dlg, close: () -> Unit, show: (Dlg) -> Unit
             initialSort = if (d.pane.searchMode) d.pane.searchSort else d.pane.sort,
         )
         is Dlg.Props -> PropertiesDialog(d.pane.source, d.pane.path, d.entries, close)
+        is Dlg.SearchDelete -> AlertDialog(
+            onDismissRequest = close,
+            title = { Text("删除 ${d.hits.size} 项？") },
+            text = { Text("这些项目可能位于不同文件夹。删除后无法通过此搜索列表恢复。") },
+            confirmButton = { TextButton(onClick = { vm.deleteSearchHits(d.pane, d.hits); close() }) { Text("删除") } },
+            dismissButton = { TextButton(onClick = close) { Text("取消") } },
+        )
         is Dlg.Delete -> DeleteDialog(
             d.entries.size, d.entries.first().name, vm.canTrash(d.pane), vm.prefs.trashByDefault, close,
             cloudTrash = d.pane.source is app.twinfile.cloud.CloudSource,
@@ -421,7 +440,7 @@ private fun TopBar(vm: MainViewModel, onMenu: () -> Unit, show: (Dlg) -> Unit, n
                     val parts = buildList {
                         add("$dirs 个文件夹")
                         add("$files 个文件")
-                        if (pane.selecting) add("已选 ${pane.selected.size}")
+                        if (pane.selecting) add("已选 ${if (pane.searchMode) pane.searchSelected.size else pane.selected.size}")
                         usage?.let { (u, t) -> if (t > 0) add("${Format.size(u)} / ${Format.size(t)}") }
                     }
                     Text(parts.joinToString(" · "), Modifier.padding(start = 6.dp), fontSize = 12.sp, color = twin.muted, maxLines = 1)
@@ -440,13 +459,15 @@ private fun TopBar(vm: MainViewModel, onMenu: () -> Unit, show: (Dlg) -> Unit, n
                 item("刷新") {
                     vm.clearHighlight(vm.active)
                     vm.clearHighlight(vm.other)
-                    vm.refreshAll()
+                    if (pane.searchMode) vm.startSearch(pane) else vm.refreshAll()
                 }()
                 if (!pane.recentView) {
                     item("全选") { vm.selectAll(pane) }()
-                    item("过滤") { show(Dlg.Filter(pane)) }()
+                    item(if (pane.searchMode) "搜索筛选" else "过滤") { show(Dlg.Filter(pane)) }()
                     item("排序方式") { show(Dlg.Sort(pane)) }()
-                    item(if (vm.prefs.showHidden) "不显示隐藏文件" else "显示隐藏文件") { vm.prefs.update { showHidden = !showHidden } }()
+                    item(if (vm.prefs.showHidden) "不显示隐藏文件" else "显示隐藏文件") {
+                        vm.prefs.update { showHidden = !showHidden }
+                    }()
                     item("添加书签") { vm.addBookmark(pane) }()
                     if (pane.source.phonePaths) item("设为首页") { vm.setHome(pane) }()
                 }
@@ -503,6 +524,21 @@ private fun Breadcrumb(vm: MainViewModel, pane: PaneState, onLong: () -> Unit) {
     }
 }
 
+@Composable
+private fun SearchPasteBar(vm: MainViewModel, c: MainViewModel.SearchClip, pane: PaneState) {
+    Surface(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.secondaryContainer) {
+        Row(Modifier.padding(start = 14.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
+                Text("${if (c.move) "已剪切" else "已复制"} ${c.hits.size} 项", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Text("来自搜索结果（可能包含多个文件夹）", fontSize = 12.sp, color = LocalTwin.current.muted)
+            }
+            TextButton({ vm.searchClip = null }) { Text("取消") }
+            TextButton({ vm.paste(pane) }, enabled = !pane.source.readOnly) { Text("粘贴到这里") }
+        }
+    }
+}
+
 /** Shown while files wait on the clipboard: paste them into the current folder. */
 @Composable
 private fun PasteBar(vm: MainViewModel, c: MainViewModel.Clip, pane: PaneState) {
@@ -553,6 +589,35 @@ private fun BottomBar(vm: MainViewModel, pane: PaneState, show: (Dlg) -> Unit, s
             else BarButton(Icons.Filled.Refresh, "刷新") { vm.refreshAll() }
             BarButton(Icons.Filled.History, "最近文件") { recent() }
         }
+    }
+}
+
+@Composable
+private fun SearchSelectionBar(vm: MainViewModel, pane: PaneState, show: (Dlg) -> Unit) {
+    var more by remember { mutableStateOf(false) }
+    val hits = pane.selectedSearchHits()
+    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+        if (vm.prefs.dualPane) {
+            BarButton(Icons.Filled.ContentCopy, "复制") { vm.transferSearchHits(pane, hits, move = false) }
+            BarButton(Icons.AutoMirrored.Filled.DriveFileMove, "移动") { vm.transferSearchHits(pane, hits, move = true) }
+        } else {
+            BarButton(Icons.Filled.ContentCopy, "复制") { vm.toSearchClip(pane, hits, move = false) }
+            BarButton(Icons.Filled.ContentCut, "剪切") { vm.toSearchClip(pane, hits, move = true) }
+        }
+        BarButton(Icons.Filled.Delete, "删除") { show(Dlg.SearchDelete(pane, hits)) }
+        Box {
+            BarButton(Icons.Filled.SelectAll, "选择") { more = true }
+            DropdownMenu(more, { more = false }) {
+                DropdownMenuItem({ Text("全选") }, { more = false; vm.selectAll(pane) })
+                DropdownMenuItem({ Text("反选") }, { more = false; vm.invert(pane) })
+                DropdownMenuItem({ Text("选中两项之间的全部") }, { more = false; vm.selectRange(pane) })
+                HorizontalDivider()
+                listOf("选择同一天" to MainViewModel.Period.DAY, "选择同一周" to MainViewModel.Period.WEEK,
+                    "选择同一月" to MainViewModel.Period.MONTH, "选择同一年" to MainViewModel.Period.YEAR)
+                    .forEach { (label, period) -> DropdownMenuItem({ Text(label) }, { more = false; vm.selectSamePeriod(pane, period) }) }
+            }
+        }
+        BarButton(Icons.Filled.Close, "取消") { vm.clearSelection(pane) }
     }
 }
 

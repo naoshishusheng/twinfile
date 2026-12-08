@@ -36,14 +36,28 @@ class PaneState(val index: Int, source: FileSource, private val showHidden: () -
     // current-directory listing/filter UI. Each pane owns its own search session.
     var searchMode by mutableStateOf(false)
     var searchQuery by mutableStateOf("")
+    /** Client-side filter for the current transient search result list. */
+    var searchFilter by mutableStateOf("")
     /** Sorting for the transient search result list; never persisted as a folder sort. */
     var searchSort by mutableStateOf(SortSpec())
     val searchResults = mutableStateListOf<SearchHit>()
+    /** Search selection uses source-qualified full paths, not display names. */
+    var searchSelected by mutableStateOf<Set<String>>(emptySet())
+    fun searchKey(hit: SearchHit): String = "${hit.source.id}\u0001${hit.path}"
+    fun selectedSearchHits(): List<SearchHit> = searchResults.filter { searchKey(it) in searchSelected }
     val sortedSearchResults by derivedStateOf {
-        val orderedEntries = searchResults.map { it.entry }.sortedBy(searchSort)
-        val hitByEntry = java.util.IdentityHashMap<FEntry, SearchHit>(searchResults.size)
-        searchResults.forEach { hitByEntry[it.entry] = it }
-        orderedEntries.mapNotNull { hitByEntry[it] }
+        val hiddenAllowed = showHidden()
+        val query = searchFilter.trim()
+        searchResults.asSequence()
+            .filter { hit -> hiddenAllowed || !hit.hidden }
+            .filter { hit -> query.isEmpty() || hit.entry.name.contains(query, ignoreCase = true) }
+            .toList()
+            .let { filtered ->
+                val orderedEntries = filtered.map { it.entry }.sortedBy(searchSort)
+                val hitByEntry = java.util.IdentityHashMap<FEntry, SearchHit>(filtered.size)
+                filtered.forEach { hitByEntry[it.entry] = it }
+                orderedEntries.mapNotNull { hitByEntry[it] }
+            }
     }
     var searchRootPath by mutableStateOf<String?>(null)
     var searchRootSource by mutableStateOf<FileSource?>(null)
@@ -57,6 +71,8 @@ class PaneState(val index: Int, source: FileSource, private val showHidden: () -
 
     var selected by mutableStateOf<Set<String>>(emptySet())
     var listState by mutableStateOf(LazyListState())
+    /** Scroll state for the transient search list; survives recomposition and pane swaps. */
+    var searchListState by mutableStateOf(LazyListState())
 
     internal val back = ArrayDeque<Loc>()
     internal val forward = ArrayDeque<Loc>()
@@ -95,7 +111,7 @@ class PaneState(val index: Int, source: FileSource, private val showHidden: () -
             .sortedBy(sort)
     }
 
-    val selecting get() = selected.isNotEmpty()
+    val selecting get() = if (searchMode) searchSelected.isNotEmpty() else selected.isNotEmpty()
 
     fun selectedEntries(): List<FEntry> = visible.filter { it.pathName in selected }
 }
