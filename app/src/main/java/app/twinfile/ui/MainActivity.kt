@@ -355,8 +355,8 @@ class MainActivity : ComponentActivity() {
         if (vm.prefs.useSystemDefaultOpener) { Opener.launch(this, f, mime, null); return }
         val saved = vm.prefs.openers[Opener.defaultKey(f, mime)]?.let { ComponentName.unflattenFromString(it) }
         if (!choose && saved != null) {
-            builtins[saved]?.let { Opener.saveLastHandler(this, mime, saved); it.second(); return }
-            if (!saved.className.startsWith("builtin.") && Opener.launch(this, f, mime, saved)) { Opener.saveLastHandler(this, mime, saved); return }
+            builtins[saved]?.let { it.second(); return }
+            if (!saved.className.startsWith("builtin.") && Opener.launch(this, f, mime, saved)) return
         }
         vm.openRequest = OpenRequest(f, mime, builtins)
     }

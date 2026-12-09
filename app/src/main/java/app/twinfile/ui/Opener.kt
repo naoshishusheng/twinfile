@@ -219,7 +219,9 @@ private val TYPES = listOf(
 fun OpenWithDialog(req: OpenRequest, savedDefault: String?, setDefault: (String, ComponentName?) -> Unit, close: () -> Unit) {
     val context = LocalContext.current
     var mime by remember(req) { mutableStateOf(req.mime) }
+    val initialDefault = remember(req) { savedDefault }
     var retained by remember(req) { mutableStateOf(savedDefault) }
+    val initialLast = remember(req, mime) { Opener.getLastHandler(context, mime) }
     var always by remember(req) { mutableStateOf(savedDefault != null) }
     var typeMenu by remember(req) { mutableStateOf(false) }
     val apps by produceState<List<AppChoice>?>(null, req, mime) {
@@ -241,12 +243,15 @@ fun OpenWithDialog(req: OpenRequest, savedDefault: String?, setDefault: (String,
     }
     val key = Opener.defaultKey(req.file, mime)
     fun pick(c: AppChoice, remember: Boolean) {
-        if (remember && retained == null && mime == req.mime) setDefault(key, c.component)
+        val setsDefault = remember && retained == null && mime == req.mime
+        val usesDefault = mime == req.mime && (setsDefault || c.component.flattenToString() == retained)
+        if (setsDefault) setDefault(key, c.component)
         val builtin = req.builtins[c.component]
-        if (builtin != null && mime == req.mime) { Opener.saveLastHandler(context, mime, c.component); close(); builtin.second(); return }
+        if (builtin != null && mime == req.mime) { if (!usesDefault) Opener.saveLastHandler(context, mime, c.component); close(); builtin.second(); return }
         // 新增：保存本次作为“最近打开”
-        if (Opener.launch(context, req.file, mime, c.component)) Opener.saveLastHandler(context, mime, c.component)
-        else Opener.launch(context, req.file, mime, null)
+        if (Opener.launch(context, req.file, mime, c.component)) {
+            if (!usesDefault) Opener.saveLastHandler(context, mime, c.component)
+        } else Opener.launch(context, req.file, mime, null)
         close()
     }
     AlertDialog(
@@ -274,8 +279,8 @@ fun OpenWithDialog(req: OpenRequest, savedDefault: String?, setDefault: (String,
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             items(list.sortedBy { c -> when {
-                                mime == req.mime && c.component.flattenToString() == retained -> 0
-                                c.component == Opener.getLastHandler(context, mime) -> 1
+                                mime == req.mime && c.component.flattenToString() == initialDefault -> 0
+                                c.component == initialLast -> 1
                                 c.component in req.builtins -> 2
                                 else -> 3
                             } }, key = { it.component.flattenToString() }) { c ->
