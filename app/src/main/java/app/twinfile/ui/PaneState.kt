@@ -20,6 +20,7 @@ data class Loc(val source: String, val path: String)
 
 /** Everything one pane shows; all fields are Compose state. */
 class PaneState(val index: Int, source: FileSource, private val showHidden: () -> Boolean) {
+    internal var archiveReturn: ArchiveReturn? = null
     var recentView by mutableStateOf(false)
     var recentOpened by mutableStateOf(false)
     val recentModifiedList = LazyListState()
@@ -114,4 +115,43 @@ class PaneState(val index: Int, source: FileSource, private val showHidden: () -
     val selecting get() = if (searchMode) searchSelected.isNotEmpty() else selected.isNotEmpty()
 
     fun selectedEntries(): List<FEntry> = visible.filter { it.pathName in selected }
+}
+
+internal class ArchiveReturn(val archiveId: String, pane: PaneState) {
+    val previous = pane.archiveReturn
+    val source = pane.source
+    val path = pane.path
+    val raw = pane.raw
+    val sort = pane.sort
+    val filter = pane.filter
+    val listState = pane.listState
+    val recentView = pane.recentView
+    val selected = pane.selected
+    val searchMode = pane.searchMode
+    val searchQuery = pane.searchQuery
+    val searchFilter = pane.searchFilter
+    val searchSort = pane.searchSort
+    val hits = pane.searchResults.toList()
+    val searchSelected = pane.searchSelected
+    val searchRootPath = pane.searchRootPath
+    val searchRootSource = pane.searchRootSource
+    val searchListState = pane.searchListState
+    val searchCancelled = pane.searchCancelled || pane.searchLoading
+    val searchProgress = pane.searchProgress
+    val searchSummary = pane.searchSummary
+    val searchError = pane.searchError
+    val back = pane.back.toList()
+    val forward = pane.forward.toList()
+    fun restore(pane: PaneState) {
+        pane.archiveReturn = previous
+        pane.source = source; pane.path = path; pane.raw = raw; pane.sort = sort
+        pane.filter = filter; pane.listState = listState; pane.recentView = recentView
+        pane.selected = selected; pane.loading = false; pane.error = null
+        pane.searchMode = searchMode; pane.searchQuery = searchQuery; pane.searchFilter = searchFilter
+        pane.searchSort = searchSort; pane.searchResults.clear(); pane.searchResults.addAll(hits)
+        pane.searchSelected = searchSelected; pane.searchRootPath = searchRootPath; pane.searchRootSource = searchRootSource
+        pane.searchListState = searchListState; pane.searchLoading = false; pane.searchCancelled = searchCancelled
+        pane.searchProgress = searchProgress; pane.searchSummary = searchSummary; pane.searchError = searchError
+        pane.back.clear(); pane.back.addAll(back); pane.forward.clear(); pane.forward.addAll(forward); pane.historyVersion++
+    }
 }

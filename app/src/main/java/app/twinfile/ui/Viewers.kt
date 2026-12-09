@@ -178,6 +178,16 @@ private const val TEXT_LIMIT = 1024 * 1024
 /** What the text viewer loaded: the text, its lines, the charset label and its line ending. */
 private class TextDoc(val text: String, val lines: List<String>, val charset: String, val crlf: Boolean)
 
+// Reject pathological input before handing it to Compose's text layout.
+private fun validatePreview(text: String) {
+    require(text.none { (it.code < 32 && it !in "\t\r\n") || it.code in 127..159 || it == '\uFFFD' }) {
+        "文本包含异常字符或编码不受支持，请使用其他应用打开"
+    }
+    require(text.lineSequence().none { it.length > 65536 }) {
+        "单行文本过长，无法安全预览，请使用其他应用打开"
+    }
+}
+
 /**
  * Text preview of the first MiB, UTF-8 or GBK. Files up to that size can be edited in
  * place and saved back in the same encoding and line endings.
@@ -202,7 +212,8 @@ fun TextViewer(v: Viewer.Text, close: () -> Unit, openExternal: (() -> Unit)?, o
                     }
                     buf.copyOf(n)
                 }
-                val (text, cs) = decodeText(bytes)
+                val (text, cs) = decodeText(bytes, v.entry.size > bytes.size)
+                validatePreview(text)
                 val lines = text.lines().let { if (it.size > 1 && it.last().isEmpty()) it.dropLast(1) else it }
                 TextDoc(text, lines, cs, "\r\n" in text)
             }
@@ -296,16 +307,16 @@ fun TextViewer(v: Viewer.Text, close: () -> Unit, openExternal: (() -> Unit)?, o
                 if (rendered) MarkdownView(d.text, Modifier.fillMaxSize())
                 else SelectionContainer {
                     LazyColumn(Modifier.fillMaxSize().then(if (wrap) Modifier else Modifier.horizontalScroll(h)).padding(horizontal = 8.dp)) {
-                        itemsIndexed(d.lines) { i, line ->
+                        itemsIndexed(d.lines) { index, line ->
                             Row {
-                                Text("${i + 1}", Modifier.padding(end = 8.dp), fontSize = 11.sp, color = LocalTwin.current.muted,
+                                Text((index + 1).toString(), Modifier.padding(end = 8.dp), fontSize = 11.sp, color = LocalTwin.current.muted,
                                     fontFamily = FontFamily.Monospace)
                                 Text(line, fontSize = 13.sp, fontFamily = FontFamily.Monospace, softWrap = wrap)
                             }
                         }
                     }
                 }
-            }.onFailure { Text("无法读取：${it.message}", Modifier.padding(16.dp)) }
+            }.onFailure { Text("无法查看文本：${it.message ?: "未知错误"}", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.error) }
         }
     }
 
@@ -325,33 +336,40 @@ fun TextViewer(v: Viewer.Text, close: () -> Unit, openExternal: (() -> Unit)?, o
     }
 }
 
-/** Strict UTF-8 first, then GBK, then lossy UTF-8. A cut multi-byte tail is tolerated. */
-fun decodeText(bytes: ByteArray): Pair<String, String> {
-    fun strict(cs: Charset): String? = try {
-        cs.newDecoder().onMalformedInput(CodingErrorAction.REPORT).onUnmappableCharacter(CodingErrorAction.REPORT)
-            .decode(ByteBuffer.wrap(bytes, 0, trimPartial(bytes))).toString()
-    } catch (_: CharacterCodingException) {
-        null
+/** Decode strictly; only tolerate an incomplete final sequence in a truncated preview. */
+fun decodeText(bytes: ByteArray, truncated: Boolean = false): Pair<String, String> {
+    fun strict(cs: Charset, start: Int = 0): String? {
+        val decoder = cs.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
+            .onUnmappableCharacter(CodingErrorAction.REPORT)
+        return try {
+            if (!truncated) decoder.decode(ByteBuffer.wrap(bytes, start, bytes.size - start)).toString()
+            else {
+                val out = java.nio.CharBuffer.allocate(bytes.size + 1)
+                val result = decoder.decode(ByteBuffer.wrap(bytes, start, bytes.size - start), out, false)
+                if (result.isError) result.throwException()
+                out.flip().toString()
+            }
+        } catch (_: CharacterCodingException) { null }
     }
-    val start = if (bytes.size >= 3 && bytes[0] == 0xEF.toByte() && bytes[1] == 0xBB.toByte() && bytes[2] == 0xBF.toByte()) 3 else 0
-    if (start == 3) return String(bytes, 3, bytes.size - 3, Charsets.UTF_8) to "UTF-8 BOM"
+    fun byte(i: Int) = bytes[i].toInt() and 255
+    fun required(cs: Charset, start: Int, label: String): Pair<String, String> =
+        (strict(cs, start) ?: error("文本编码无效：$label")) to label
+    if (bytes.size >= 4 && ((byte(0) == 255 && byte(1) == 254 && byte(2) == 0 && byte(3) == 0) ||
+        (byte(0) == 0 && byte(1) == 0 && byte(2) == 254 && byte(3) == 255))) error("暂不支持 UTF-32 编码")
+    if (bytes.size >= 2) {
+        if (byte(0) == 255 && byte(1) == 254) return required(Charsets.UTF_16LE, 2, "UTF-16LE BOM")
+        if (byte(0) == 254 && byte(1) == 255) return required(Charsets.UTF_16BE, 2, "UTF-16BE BOM")
+        val pairs = minOf(bytes.size / 2, 2048)
+        if (pairs >= 4) {
+            val even = (0 until pairs).count { byte(it * 2) == 0 }
+            val odd = (0 until pairs).count { byte(it * 2 + 1) == 0 }
+            if (odd * 3 > pairs && even * 10 < pairs) return required(Charsets.UTF_16LE, 0, "UTF-16LE")
+            if (even * 3 > pairs && odd * 10 < pairs) return required(Charsets.UTF_16BE, 0, "UTF-16BE")
+        }
+    }
+    if (bytes.size >= 3 && byte(0) == 239 && byte(1) == 187 && byte(2) == 191)
+        return required(Charsets.UTF_8, 3, "UTF-8 BOM")
     strict(Charsets.UTF_8)?.let { return it to "UTF-8" }
     strict(Charset.forName("GBK"))?.let { return it to "GBK" }
-    return String(bytes, Charsets.UTF_8) to "UTF-8（有无法识别的字符）"
-}
-
-/** Length without a trailing incomplete UTF-8 sequence. */
-private fun trimPartial(b: ByteArray): Int {
-    var i = b.size - 1
-    var back = 0
-    while (i >= 0 && back < 4 && (b[i].toInt() and 0xC0) == 0x80) { i--; back++ }
-    if (i < 0) return b.size
-    val lead = b[i].toInt() and 0xFF
-    val need = when {
-        lead >= 0xF0 -> 4
-        lead >= 0xE0 -> 3
-        lead >= 0xC0 -> 2
-        else -> 1
-    }
-    return if (need > back + 1) i else b.size
+    error("无法识别文本编码，请使用其他应用打开")
 }

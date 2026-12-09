@@ -243,10 +243,10 @@ fun OpenWithDialog(req: OpenRequest, savedDefault: String?, setDefault: (String,
     fun pick(c: AppChoice, remember: Boolean) {
         if (remember && retained == null && mime == req.mime) setDefault(key, c.component)
         val builtin = req.builtins[c.component]
-        if (builtin != null && mime == req.mime) { close(); builtin.second(); return }
+        if (builtin != null && mime == req.mime) { Opener.saveLastHandler(context, mime, c.component); close(); builtin.second(); return }
         // 新增：保存本次作为“最近打开”
-        Opener.saveLastHandler(context, mime, c.component)
-        if (!Opener.launch(context, req.file, mime, c.component)) Opener.launch(context, req.file, mime, null)
+        if (Opener.launch(context, req.file, mime, c.component)) Opener.saveLastHandler(context, mime, c.component)
+        else Opener.launch(context, req.file, mime, null)
         close()
     }
     AlertDialog(
@@ -273,7 +273,12 @@ fun OpenWithDialog(req: OpenRequest, savedDefault: String?, setDefault: (String,
                                 .heightIn(max = 320.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            items(list.sortedByDescending { mime == req.mime && it.component.flattenToString() == retained }, key = { it.component.flattenToString() }) { c ->
+                            items(list.sortedBy { c -> when {
+                                mime == req.mime && c.component.flattenToString() == retained -> 0
+                                c.component == Opener.getLastHandler(context, mime) -> 1
+                                c.component in req.builtins -> 2
+                                else -> 3
+                            } }, key = { it.component.flattenToString() }) { c ->
                                 Column(
                                     Modifier.clip(RoundedCornerShape(12.dp))
                                         .background(if (mime == req.mime && c.component.flattenToString() == retained) MaterialTheme.colorScheme.secondaryContainer else androidx.compose.ui.graphics.Color.Transparent)

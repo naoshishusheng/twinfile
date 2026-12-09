@@ -16,7 +16,7 @@ import kotlinx.coroutines.launch
 import java.util.concurrent.CountDownLatch
 
 /** A long file operation shown in the progress panel and the notification. */
-class OpJob(val title: String) {
+class OpJob(val title: String, val failureOnly: Boolean = false) {
     val passwords = ArchivePasswords()
     val stats = TransferStats()
     var state by mutableStateOf(State.RUNNING)
@@ -66,7 +66,13 @@ object Ops {
 
     /** Runs [work] as a job; [done] runs on the worker thread afterwards, success or not. */
     fun start(title: String, work: (OpJob) -> Unit, done: () -> Unit = {}): OpJob {
-        val job = OpJob(title)
+        return startImpl(title, work, done, false)
+    }
+
+    fun startFailureOnly(title: String, work: (OpJob) -> Unit): OpJob = startImpl(title, work, {}, true)
+
+    private fun startImpl(title: String, work: (OpJob) -> Unit, done: () -> Unit, failureOnly: Boolean): OpJob {
+        val job = OpJob(title, failureOnly)
         jobs += job
         startService()
         scope.launch {
@@ -80,6 +86,9 @@ object Ops {
                 job.error = e.message ?: e.javaClass.simpleName
                 job.state = OpJob.State.FAILED
             } finally {
+                if (failureOnly && job.state != OpJob.State.FAILED) {
+                    kotlinx.coroutines.withContext(Dispatchers.Main) { dismiss(job) }
+                }
                 done()
             }
         }

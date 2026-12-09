@@ -462,9 +462,10 @@ private fun BookmarkEditor(vm: MainViewModel, b: Bookmark, close: () -> Unit) {
 @Composable
 fun OpsPanel(searchPanes: List<PaneState> = emptyList(), onCancelSearch: (PaneState) -> Unit = {}) {
     val runningSearches = searchPanes.filter { it.searchMode && it.searchLoading }
-    if (Ops.jobs.isEmpty() && runningSearches.isEmpty()) return
+    val visibleJobs = Ops.jobs.filter { !it.failureOnly || it.state == OpJob.State.FAILED }
+    if (visibleJobs.isEmpty() && runningSearches.isEmpty()) return
     Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Ops.jobs.toList().forEach { JobCard(it) }
+        visibleJobs.forEach { JobCard(it) }
         runningSearches.forEach { SearchJobCard(it, onCancelSearch) }
     }
 }

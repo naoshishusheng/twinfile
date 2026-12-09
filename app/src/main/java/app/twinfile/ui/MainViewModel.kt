@@ -298,6 +298,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     // ---- navigation ----
 
     fun open(pane: PaneState, path: String, requested: FileSource = pane.source, push: Boolean = true, afterLoad: (() -> Unit)? = null) {
+        if (pane.archiveReturn?.archiveId != requested.id) pane.archiveReturn = null
         closeSearch(pane)
         pane.highlightSet = emptySet()
         pane.recentView = false
@@ -471,6 +472,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         if (pane.filter.isNotEmpty()) { pane.filter = ""; return }
+        if (pane.path == "/" && restoreArchiveReturn(pane)) return
         val container = pane.source.container
         if (pane.path == "/" && container != null) {
             // Leave the archive to the folder that holds it.
@@ -488,7 +490,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (prefs.restoreScroll) { pane.flash = from; pane.flashTick++ }
     }
 
+    private fun restoreArchiveReturn(pane: PaneState): Boolean {
+        val saved = pane.archiveReturn ?: return false
+        if (pane.source.id != saved.archiveId) return false
+        closeSearch(pane)
+        pane.loadGen++
+        saved.restore(pane)
+        return true
+    }
+
     fun back(pane: PaneState) {
+        if (pane.path == "/" && restoreArchiveReturn(pane)) return
         val loc = pane.back.removeLastOrNull() ?: return
         pane.forward.addLast(pane.loc)
         pane.historyVersion++
@@ -538,6 +550,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         fun <T> swap(getA: () -> T, setA: (T) -> Unit, getB: () -> T, setB: (T) -> Unit) {
             val av = getA(); val bv = getB(); setA(bv); setB(av)
         }
+        swap({ a.archiveReturn }, { a.archiveReturn = it }, { b.archiveReturn }, { b.archiveReturn = it })
         swap({ a.source }, { a.source = it }, { b.source }, { b.source = it })
         swap({ a.path }, { a.path = it }, { b.path }, { b.path = it })
         swap({ a.raw }, { a.raw = it }, { b.raw }, { b.raw = it })
@@ -625,7 +638,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun openArchive(pane: PaneState, file: File) {
-        Ops.start("查看压缩包 ${file.name}", { job ->
+        Ops.startFailureOnly("查看压缩包 ${file.name}", { job ->
             val src = job.passwords.run(file, { job.stats.cancelled }) { password ->
                 if (!net.lingala.zip4j.ZipFile(file).use { it.isValidZipFile }) throw FsException("无法查看此压缩包")
                 ZipSource(file, password)
@@ -635,7 +648,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 if (job.stats.cancelled) { src.close(); return@runBlocking }
                 app.sources[src.id] = src
                 val targetPane = panes[pane.index]
+                val saved = ArchiveReturn(src.id, targetPane)
                 open(targetPane, "/", src)
+                targetPane.archiveReturn = saved
             }
         })
     }
