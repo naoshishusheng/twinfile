@@ -818,7 +818,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val groups = selectedHits.groupBy { it.source }
         val verb = if (move) "移动" else "复制"
         val created = linkedSetOf<String>()
-        Ops.start("$verb ${selectedHits.size} 项到 ${target.source.label(target.path)}", { job ->
+        Ops.start("$verb ${selectedHits.size} 项到: ${target.source.label(target.path)}", { job ->
             var rememberedResolution: Resolution? = null
             for ((source, group) in groups) {
                 if (job.stats.cancelled) break
@@ -1100,7 +1100,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val verb = if (move) "移动" else "复制"
         val clipToClear = if (move) clip else null
 
-        Ops.start("$verb ${entries.size} 项到 ${dst.label(dstDir)}", { job ->
+        Ops.start("$verb ${entries.size} 项到: ${dst.label(dstDir)}", { job ->
             val createdNames = Transfer(src, paths, dst, dstDir, move, prefs.keepMtime, job.stats) { job.ask(it) }.run()
             onResult(createdNames)
         }) {
