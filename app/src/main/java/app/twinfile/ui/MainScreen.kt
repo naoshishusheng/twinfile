@@ -275,10 +275,26 @@ fun DialogHost(vm: MainViewModel, d: Dlg, close: () -> Unit, show: (Dlg) -> Unit
                 ),
             )
         }
-        is Dlg.Rename -> InputDialog(
-            "重命名", d.e.name, selectStem = !d.e.isDir, onDismiss = close,
-            buttons = listOf("确定" to { n: String -> vm.rename(d.pane, d.e, n); close() }),
-        )
+        is Dlg.Rename -> {
+            var renameError by remember(d) { mutableStateOf<String?>(null) }
+            InputDialog(
+                "重命名",
+                d.e.name,
+                selectStem = !d.e.isDir,
+                onDismiss = close,
+                message = renameError,
+                onInputChange = { renameError = null },
+                buttons = listOf("确定" to { n: String ->
+                    vm.rename(
+                        d.pane,
+                        d.e,
+                        n,
+                        onSuccess = close,
+                        onError = { renameError = it },
+                    )
+                }),
+            )
+        }
         is Dlg.Jump -> InputDialog(
             "跳转到", d.pane.source.displayPath(d.pane.path), onDismiss = close,
             buttons = listOf("前往" to { p: String ->

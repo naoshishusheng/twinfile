@@ -993,15 +993,47 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun rename(pane: PaneState, e: FEntry, newName: String) {
+    fun rename(
+        pane: PaneState,
+        e: FEntry,
+        newName: String,
+        onSuccess: () -> Unit = {},
+        onError: (String) -> Unit = { say(it) },
+    ) {
         val n = newName.trim()
-        if (n.isEmpty() || '/' in n || n == e.name) return
+        if (n.isEmpty() || '/' in n) {
+            onError("名称无效")
+            return
+        }
+        if (n == e.name) {
+            onSuccess()
+            return
+        }
+
+        val oldPath = Paths.join(pane.path, e.pathName)
+        val newPath = pane.source.newPath(pane.path, n)
         io("重命名失败") {
-            val renamed = pane.source.rename(Paths.join(pane.path, e.pathName), n)
+            val renamed = try {
+                // Check first so backends whose rename operation replaces an existing
+                // destination cannot silently overwrite another item.
+                // LocalSource handles case-only renames itself (e.g. name.txt -> NAME.txt).
+                val isLocalCaseOnlyRename = pane.source === app.local &&
+                    newPath.equals(oldPath, ignoreCase = true)
+                if (!isLocalCaseOnlyRename && pane.source.exists(newPath)) {
+                    throw FsException("已存在同名文件或文件夹：$n")
+                }
+                pane.source.rename(oldPath, n)
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main) {
+                    onError(e.message ?: "重命名失败")
+                }
+                return@io
+            }
             withContext(Dispatchers.Main) {
                 refreshShowing(pane.source, pane.path)
                 val entryName = Paths.name(renamed)
                 applyHighlight(pane, setOf(entryName))
+                onSuccess()
             }
         }
     }
