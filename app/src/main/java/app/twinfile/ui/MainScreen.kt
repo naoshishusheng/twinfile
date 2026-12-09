@@ -103,6 +103,8 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.ui.platform.LocalConfiguration
 import android.content.res.Configuration
 import androidx.compose.material.icons.filled.RemoveRedEye
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 
 /** Dialogs the main screen can show; one at a time. */
 sealed interface Dlg {
@@ -499,6 +501,10 @@ fun DialogHost(vm: MainViewModel, d: Dlg, close: () -> Unit, show: (Dlg) -> Unit
 @Composable
 private fun TopBar(vm: MainViewModel, onMenu: () -> Unit, show: (Dlg) -> Unit, navigate: (Screen) -> Unit) {
     val pane = vm.active
+    val detailsScrollState = rememberScrollState()
+    LaunchedEffect(pane.index, pane.path, pane.source) {
+        detailsScrollState.scrollTo(0)
+    }
     val twin = LocalTwin.current
     val context = LocalContext.current
     var menu by remember { mutableStateOf(false) }
@@ -536,7 +542,17 @@ private fun TopBar(vm: MainViewModel, onMenu: () -> Unit, show: (Dlg) -> Unit, n
                         if (pane.selecting) add("已选 ${if (pane.searchMode) pane.searchSelected.size else pane.selected.size}")
                         usage?.let { (u, t) -> if (t > 0) add("${Format.size(u)} / ${Format.size(t)}") }
                     }
-                    Text(parts.joinToString(" · "), Modifier.padding(start = 6.dp), fontSize = 12.sp, color = twin.muted, maxLines = 1)
+                    Text(
+                        parts.joinToString(" · "),
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(start = 6.dp)
+                            .horizontalScroll(detailsScrollState),
+                        fontSize = 12.sp,
+                        color = twin.muted,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
                 }
             }
         }
