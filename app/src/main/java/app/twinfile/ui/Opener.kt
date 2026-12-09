@@ -133,7 +133,7 @@ object Opener {
     fun handlers(context: Context, file: File, mime: String): List<android.content.pm.ResolveInfo> {
         val pm = context.packageManager
         val collator = Collator.getInstance(Locale.CHINA)
-        val lastComp = getLastHandler(context, mime)
+        val lastComp = getLastHandler(context, file, mime)
 
         @Suppress("DEPRECATION")
         val list = pm.queryIntentActivities(viewIntent(context, file, mime), PackageManager.MATCH_ALL)
@@ -187,18 +187,19 @@ object Opener {
 
     private const val PREF_LAST_HANDLER = "last_handler"
 
-    private fun lastHandlerKey(mime: String): String = "last_handler_$mime"
+    private fun lastHandlerKey(file: File, mime: String): String =
+        "last_handler_ext_${defaultKey(file, mime)}"
 
-    fun saveLastHandler(context: Context, mime: String, component: ComponentName) {
+    fun saveLastHandler(context: Context, file: File, mime: String, component: ComponentName) {
         context.getSharedPreferences(PREF_LAST_HANDLER, Context.MODE_PRIVATE)
             .edit()
-            .putString(lastHandlerKey(mime), component.flattenToString())
+            .putString(lastHandlerKey(file, mime), component.flattenToString())
             .apply()
     }
 
-    fun getLastHandler(context: Context, mime: String): ComponentName? {
+    fun getLastHandler(context: Context, file: File, mime: String): ComponentName? {
         val str = context.getSharedPreferences(PREF_LAST_HANDLER, Context.MODE_PRIVATE)
-            .getString(lastHandlerKey(mime), null) ?: return null
+            .getString(lastHandlerKey(file, mime), null) ?: return null
         return ComponentName.unflattenFromString(str)
     }
 }
@@ -222,7 +223,7 @@ fun OpenWithDialog(req: OpenRequest, savedDefault: String?, setDefault: (String,
     var mime by remember(req) { mutableStateOf(req.mime) }
     val initialDefault = remember(req) { savedDefault }
     var retained by remember(req) { mutableStateOf(savedDefault) }
-    val initialLast = remember(req, mime) { Opener.getLastHandler(context, mime) }
+    val initialLast = remember(req, mime) { Opener.getLastHandler(context, req.file, mime) }
     var always by remember(req) { mutableStateOf(savedDefault != null) }
     var typeMenu by remember(req) { mutableStateOf(false) }
     val apps by produceState<List<AppChoice>?>(null, req, mime) {
@@ -248,11 +249,21 @@ fun OpenWithDialog(req: OpenRequest, savedDefault: String?, setDefault: (String,
         val usesDefault = mime == req.mime && (setsDefault || c.component.flattenToString() == retained)
         if (setsDefault) setDefault(key, c.component)
         val builtin = req.builtins[c.component]
-        if (builtin != null && mime == req.mime) { if (!usesDefault) Opener.saveLastHandler(context, mime, c.component); close(); builtin.second(); return }
-        // 新增：保存本次作为“最近打开”
+        if (builtin != null && mime == req.mime) {
+            if (!usesDefault) {
+                Opener.saveLastHandler(context, req.file, mime, c.component)
+            }
+            close()
+            builtin.second()
+            return
+        }
         if (Opener.launch(context, req.file, mime, c.component)) {
-            if (!usesDefault) Opener.saveLastHandler(context, mime, c.component)
-        } else Opener.launch(context, req.file, mime, null)
+            if (!usesDefault && mime == req.mime) {
+                Opener.saveLastHandler(context, req.file, mime, c.component)
+            }
+        } else {
+            Opener.launch(context, req.file, mime, null)
+        }
         close()
     }
     AlertDialog(
