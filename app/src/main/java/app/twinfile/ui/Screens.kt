@@ -150,6 +150,7 @@ fun TrashScreen(vm: MainViewModel, back: () -> Unit) {
 fun SettingsScreen(vm: MainViewModel, back: () -> Unit) {
     val p = vm.prefs
     var cleanDialog by remember { mutableStateOf(false) }
+    var confirmReset by remember { mutableStateOf(0) }
     SimpleScaffold("设置", back) {
         Column(Modifier.verticalScroll(rememberScrollState())) {
             Group("外观")
@@ -165,7 +166,7 @@ fun SettingsScreen(vm: MainViewModel, back: () -> Unit) {
             Group("文件操作")
             Item("默认打开方式", if (p.openers.isEmpty()) "未设置；打开文件时勾选「始终用此应用打开」"
                 else "已为 ${p.openers.size} 种类型设置（${p.openers.keys.take(6).joinToString(" ")}）· 点按全部清除") {
-                p.update { openers.clear() }
+                if (p.openers.isNotEmpty()) confirmReset = 1
             }
             Toggle(
                 title = "直接使用系统打开方式",
@@ -179,8 +180,8 @@ fun SettingsScreen(vm: MainViewModel, back: () -> Unit) {
             Toggle("默认移到回收站", "删除对话框里默认勾选", p.trashByDefault) { p.update { trashByDefault = it } }
             Item("自动清理", if (p.trashAutoCleanDays > 0) "${p.trashAutoCleanDays} 天后" else "不自动清理") { cleanDialog = true }
             Group("首页")
-            Item("左窗口首页", p.homeLeft.ifEmpty { "内部存储" }) { p.update { homeLeft = "" } }
-            Item("右窗口首页", p.homeRight.ifEmpty { "内部存储" }) { p.update { homeRight = "" } }
+            Item("左窗口首页", p.homeLeft.ifEmpty { "内部存储" }) { confirmReset = 2 }
+            Item("右窗口首页", p.homeRight.ifEmpty { "内部存储" }) { confirmReset = 3 }
             Text("在主界面菜单里点「设为首页」修改；点这里恢复为内部存储。", Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                 fontSize = 12.sp, color = LocalTwin.current.muted)
             Group("高级访问")
@@ -198,6 +199,16 @@ fun SettingsScreen(vm: MainViewModel, back: () -> Unit) {
             Group("关于")
             Item("TwinFile", "开源免费的双栏文件管理器 · MIT 许可") {}
         }
+    }
+    if (confirmReset != 0) {
+        AlertDialog(onDismissRequest = { confirmReset = 0 },
+            title = { Text(when (confirmReset) { 1 -> "清除默认打开方式"; 2 -> "恢复左窗口首页"; else -> "恢复右窗口首页" }) },
+            text = { Text(if (confirmReset == 1) "确定清除全部默认打开方式？" else "确定恢复为内部存储？") },
+            confirmButton = { TextButton({
+                p.update { when (confirmReset) { 1 -> openers.clear(); 2 -> homeLeft = ""; 3 -> homeRight = "" } }
+                confirmReset = 0
+            }) { Text("确定") } },
+            dismissButton = { TextButton({ confirmReset = 0 }) { Text("取消") } })
     }
     if (cleanDialog) {
         AlertDialog(

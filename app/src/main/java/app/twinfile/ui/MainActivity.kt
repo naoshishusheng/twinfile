@@ -272,9 +272,9 @@ class MainActivity : ComponentActivity() {
                 MainScreen(vm, { screen = it }, ::openFile, actions)
                 when (val v = vm.viewer) {
                     is Viewer.Images -> ImageViewer(v, { vm.viewer = null },
-                        share = { Opener.share(this, listOf(it)) }, openExternal = { openExternal(it, choose = true) })
+                        share = { Opener.share(this, listOf(it)) }, openExternal = { openViewerFile(it) })
                     is Viewer.Text -> TextViewer(v, { vm.viewer = null },
-                        openExternal = if (v.source === vm.app.local) ({ openExternal(File(v.path), choose = true) }) else null,
+                        openExternal = if (v.source === vm.app.local) ({ openViewerFile(File(v.path)) }) else null,
                         onSaved = { vm.refreshShowing(v.source, app.twinfile.fs.Paths.parent(v.path) ?: "/"); vm.say("已保存") })
                     null -> {}
                 }
@@ -309,59 +309,61 @@ class MainActivity : ComponentActivity() {
             }
         }
         vm.openRequest?.let { req ->
-            OpenWithDialog(req, setDefault = { k, c -> vm.prefs.update { openers[k] = c.flattenToString() } },
+            OpenWithDialog(req, savedDefault = vm.prefs.openers[Opener.defaultKey(req.file, req.mime)], setDefault = { k, c -> vm.prefs.update { if (c == null) openers.remove(k) else openers[k] = c.flattenToString() } },
                 close = { vm.openRequest = null })
         }
     }
 
-    private fun openFile(pane: PaneState, e: FEntry) {
-        if (e.isDir || pane.source !== vm.app.local) {
-            vm.openFile(pane, e) { f -> openExternal(f, choose = false) }
-            return
-        }
-        val ext = app.twinfile.fs.Paths.extension(e.name).lowercase()
-        val format = Archive.format(e.name)
+    private fun openViewerFile(file: File) {
+        val entry = vm.app.local.stat(file.path) ?: return
+        val pane = PaneState(vm.focus, vm.app.local) { vm.prefs.showHidden }.apply { this.path = file.parent ?: "/" }
+        requestOpen(pane, entry, true)
+    }
 
-        when {
-            format != null && format != ArchiveFormat.ZIP -> {
-                pendingExtractPane = pane
-                pendingExtractEntry = e
-                showExtractConfirm = true
+    private fun openFile(pane: PaneState, e: FEntry) = requestOpen(pane, e, false)
+
+    private fun requestOpen(pane: PaneState, e: FEntry, choose: Boolean) {
+        vm.focus = pane.index
+        if (pane.source === vm.app.local) vm.prefs.addRecent("local", app.twinfile.fs.Paths.join(pane.path, e.pathName), false)
+        val source = pane.source
+        val path = pane.path
+        val origin = PaneState(pane.index, source) { vm.prefs.showHidden }.apply { this.path = path }
+        vm.withLocalCopy(origin, e) { f ->
+            val builtins = linkedMapOf<ComponentName, Pair<String, () -> Unit>>()
+            fun add(id: String, label: String, action: () -> Unit) {
+                builtins[ComponentName(packageName, "builtin.$id")] = label to action
             }
-            ext in setOf("apk", "apks", "xapk") -> {
-                openExternal(localFile(pane, e), choose = false)
+            val kind = Kinds.of(e)
+            if (kind == Kind.IMAGE) add("image", "查看图片") {
+                val images = if (pane.source === source && pane.path == path) pane.visible.filter { !it.isDir && Kinds.of(it) == Kind.IMAGE } else listOf(e)
+                val items = if (images.any { it.pathName == e.pathName }) images else listOf(e)
+                vm.viewer = Viewer.Images(source, path, items, items.indexOfFirst { it.pathName == e.pathName })
             }
-            else -> {
-                vm.openFile(pane, e) { f -> openExternal(f, choose = false) }
+            if (kind.textual || (e.size in 0..64 * 1024 && app.twinfile.fs.Paths.extension(e.name).isEmpty())) add("text", "查看文本内容") {
+                vm.viewer = Viewer.Text(source, app.twinfile.fs.Paths.join(path, e.pathName), e)
             }
+            if (app.twinfile.fs.Paths.extension(e.name) in setOf("zip", "apk", "apks", "xapk", "jar")) add("archive", "查看压缩包") { vm.viewer = null; vm.openArchive(origin, f) }
+            if (source === vm.app.local && Archive.format(e.name) != null) add("extract", "解压") {
+                vm.viewer = null; pendingExtractPane = origin; pendingExtractEntry = e; showExtractConfirm = true
+            }
+            openExternal(f, choose, builtins)
         }
     }
 
-    /** Opens [f] with its remembered default app, or asks with the 打开方式 dialog. */
-    private fun openExternal(f: File, choose: Boolean) {
+    private fun openExternal(f: File, choose: Boolean, builtins: Map<ComponentName, Pair<String, () -> Unit>> = emptyMap()) {
         val mime = Opener.mime(f.name)
-        val useSystemDirect = vm.prefs.useSystemDefaultOpener
-
-        if (useSystemDirect) {
-            // 开关开启：全部交给系统，无视我们自己保存的默认
-            Opener.launch(this, f, mime, null)
-            return
+        if (vm.prefs.useSystemDefaultOpener) { Opener.launch(this, f, mime, null); return }
+        val saved = vm.prefs.openers[Opener.defaultKey(f, mime)]?.let { ComponentName.unflattenFromString(it) }
+        if (!choose && saved != null) {
+            builtins[saved]?.let { it.second(); return }
+            if (!saved.className.startsWith("builtin.") && Opener.launch(this, f, mime, saved)) return
         }
-
-        // 开关关闭：你的新逻辑
-        val saved = vm.prefs.openers[Opener.defaultKey(f, mime)]?.let {
-            ComponentName.unflattenFromString(it)
-        }
-        if (saved != null && Opener.launch(this, f, mime, saved)) {
-            return
-        }
-        // 没有保存默认 → 弹出内置选择框
-        vm.openRequest = OpenRequest(f, mime)
+        vm.openRequest = OpenRequest(f, mime, builtins)
     }
 
     private val actions = object : FileActions {
         override fun openWith(pane: PaneState, e: FEntry) {
-            vm.withLocalCopy(pane, e) { f -> openExternal(f, choose = true) }
+            requestOpen(pane, e, true)
         }
 
         override fun share(pane: PaneState, entries: List<FEntry>) {
@@ -412,7 +414,7 @@ class MainActivity : ComponentActivity() {
             }) {
                 runOnUiThread {
                     vm.refreshShowing(targetPane.source, targetPath)
-                    vm.onArchiveFinished(targetPane, topNames)
+                    vm.onArchiveFinished(vm.panes[targetPane.index], topNames)
                 }
             }
         }

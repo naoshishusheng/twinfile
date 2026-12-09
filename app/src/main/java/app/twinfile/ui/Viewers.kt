@@ -69,6 +69,7 @@ import app.twinfile.fs.FileSource
 import app.twinfile.fs.Paths
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.ensureActive
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.charset.CharacterCodingException
@@ -194,6 +195,7 @@ fun TextViewer(v: Viewer.Text, close: () -> Unit, openExternal: (() -> Unit)?, o
                     val buf = ByteArray(TEXT_LIMIT)
                     var n = 0
                     while (n < buf.size) {
+                        kotlin.coroutines.coroutineContext.ensureActive()
                         val r = input.read(buf, n, buf.size - n)
                         if (r < 0) break
                         n += r

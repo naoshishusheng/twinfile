@@ -9,6 +9,8 @@ import android.net.Uri
 import android.webkit.MimeTypeMap
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -56,7 +58,7 @@ import java.text.Collator
 import java.util.Locale
 
 /** A file waiting for the user to pick an app in [OpenWithDialog]. */
-data class OpenRequest(val file: File, val mime: String)
+data class OpenRequest(val file: File, val mime: String, val builtins: Map<ComponentName, Pair<String, () -> Unit>> = emptyMap())
 
 /** Hands local files to other apps through our FileProvider. */
 object Opener {
@@ -214,17 +216,21 @@ private val TYPES = listOf(
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun OpenWithDialog(req: OpenRequest, setDefault: (String, ComponentName) -> Unit, close: () -> Unit) {
+fun OpenWithDialog(req: OpenRequest, savedDefault: String?, setDefault: (String, ComponentName?) -> Unit, close: () -> Unit) {
     val context = LocalContext.current
-    var mime by remember { mutableStateOf(req.mime) }
-    var always by remember { mutableStateOf(false) }
-    var typeMenu by remember { mutableStateOf(false) }
-    val apps by produceState<List<AppChoice>?>(null, mime) {
+    var mime by remember(req) { mutableStateOf(req.mime) }
+    var retained by remember(req) { mutableStateOf(savedDefault) }
+    var always by remember(req) { mutableStateOf(savedDefault != null) }
+    var typeMenu by remember(req) { mutableStateOf(false) }
+    val apps by produceState<List<AppChoice>?>(null, req, mime) {
         value = null
         value = withContext(Dispatchers.IO) {
             val pm = context.packageManager
             val px = (48 * context.resources.displayMetrics.density).toInt()
-            Opener.handlers(context, req.file, mime).map {
+            val internal = if (mime == req.mime) req.builtins.map { (c, action) ->
+                AppChoice(c, action.first, pm.getApplicationIcon(context.packageName).toBitmap(px, px).asImageBitmap())
+            } else emptyList()
+            internal + Opener.handlers(context, req.file, mime).map {
                 AppChoice(
                     ComponentName(it.activityInfo.packageName, it.activityInfo.name),
                     it.loadLabel(pm).toString(),
@@ -235,7 +241,9 @@ fun OpenWithDialog(req: OpenRequest, setDefault: (String, ComponentName) -> Unit
     }
     val key = Opener.defaultKey(req.file, mime)
     fun pick(c: AppChoice, remember: Boolean) {
-        if (remember && mime == req.mime) setDefault(key, c.component)
+        if (remember && retained == null && mime == req.mime) setDefault(key, c.component)
+        val builtin = req.builtins[c.component]
+        if (builtin != null && mime == req.mime) { close(); builtin.second(); return }
         // 新增：保存本次作为“最近打开”
         Opener.saveLastHandler(context, mime, c.component)
         if (!Opener.launch(context, req.file, mime, c.component)) Opener.launch(context, req.file, mime, null)
@@ -265,10 +273,11 @@ fun OpenWithDialog(req: OpenRequest, setDefault: (String, ComponentName) -> Unit
                                 .heightIn(max = 320.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            items(list, key = { it.component.flattenToString() }) { c ->
+                            items(list.sortedByDescending { mime == req.mime && it.component.flattenToString() == retained }, key = { it.component.flattenToString() }) { c ->
                                 Column(
                                     Modifier.clip(RoundedCornerShape(12.dp))
-                                        .combinedClickable(onLongClick = { pick(c, true) }) { pick(c, always) }
+                                        .background(if (mime == req.mime && c.component.flattenToString() == retained) MaterialTheme.colorScheme.secondaryContainer else androidx.compose.ui.graphics.Color.Transparent)
+                                        .combinedClickable(onLongClick = { pick(c, always) }) { pick(c, always) }
                                         .padding(vertical = 6.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                 ) {
@@ -291,7 +300,10 @@ fun OpenWithDialog(req: OpenRequest, setDefault: (String, ComponentName) -> Unit
                         else
                             "始终用此应用打开此类型",
                         always
-                    ) { always = it }
+                    ) { checked ->
+                        always = checked
+                        if (!checked && retained != null) { setDefault(key, null); retained = null }
+                    }
                 } else {
                     Text(
                         "按「${TYPES.firstOrNull { it.second == mime }?.first ?: mime}」打开，不会记住",

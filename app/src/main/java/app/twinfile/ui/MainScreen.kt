@@ -152,12 +152,12 @@ fun MainScreen(vm: MainViewModel, navigate: (Screen) -> Unit, openFile: (PaneSta
     val active = vm.active
     BackHandler(drawer.isOpen) { scope.launch { drawer.close() } }
     BackHandler(!drawer.isOpen && active.searchMode && active.selecting && vm.viewer == null) { vm.clearSelection(active) }
-    BackHandler(!drawer.isOpen && active.searchMode && vm.viewer == null && !active.selecting) { vm.closeSearch(active) }
-    BackHandler(!drawer.isOpen && !active.searchMode && active.selecting) { vm.clearSelection(active) }
-    BackHandler(!drawer.isOpen && !active.searchMode && !active.selecting && active.filter.isNotEmpty()) { active.filter = "" }
+    BackHandler(!drawer.isOpen && active.searchMode && vm.viewer == null && !active.selecting) { vm.up(active) }
+    BackHandler(!drawer.isOpen && !active.searchMode && active.selecting && vm.viewer == null) { vm.clearSelection(active) }
+    BackHandler(!drawer.isOpen && !active.searchMode && !active.selecting && active.filter.isNotEmpty() && vm.viewer == null) { active.filter = "" }
     BackHandler(!drawer.isOpen && !active.searchMode && !active.recentView && !active.selecting && active.filter.isEmpty() && vm.canGoUp(active) && vm.viewer == null) { vm.up(active) }
 
-    BackHandler(!drawer.isOpen && !active.searchMode && active.recentView) { active.recentView = false }
+    BackHandler(!drawer.isOpen && !active.searchMode && active.recentView && vm.viewer == null) { active.recentView = false }
 
     ModalNavigationDrawer(
         drawerState = drawer,

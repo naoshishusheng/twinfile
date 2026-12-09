@@ -466,6 +466,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun canGoUp(pane: PaneState) = Paths.parent(pane.path) != null || pane.source.container != null
 
     fun up(pane: PaneState) {
+        if (pane.searchMode) {
+            if (pane.searchFilter.isNotEmpty()) pane.searchFilter = "" else closeSearch(pane)
+            return
+        }
+        if (pane.filter.isNotEmpty()) { pane.filter = ""; return }
         val container = pane.source.container
         if (pane.path == "/" && container != null) {
             // Leave the archive to the folder that holds it.
@@ -574,46 +579,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /** Opens a file: built-in viewers for images/text, archives as folders, else [external]. */
-    fun openFile(pane: PaneState, e: FEntry, external: (File) -> Unit) {
-        focus = pane.index
-        val path = Paths.join(pane.path, e.pathName)
-        val local = pane.source === app.local
-        if (local) prefs.addRecent("local", path, false)
-
-        val mime = Opener.mime(e.name)
-        val key = Opener.defaultKey(File(path), mime)
-        val useSystemDirect = prefs.useSystemDefaultOpener
-        val hasSavedDefault = prefs.openers.containsKey(key)
-
-        val isImage = Kinds.of(e) == Kind.IMAGE
-        val isText = Kinds.of(e).textual || (e.size in 0..64 * 1024 && Paths.extension(e.name).isEmpty())
-        val isArchive = Paths.extension(e.name) in ARCHIVES
-
-        when {
-            // 开关打开：全部交给外部流程
-            useSystemDirect -> {
-                withLocalCopy(pane, e, external)
-            }
-            // 属于这三类，并且已经设置了默认 App → 走外部
-            (isImage || isText || isArchive) && hasSavedDefault -> {
-                withLocalCopy(pane, e, external)
-            }
-            isImage -> {
-                val images = pane.visible.filter { !it.isDir && Kinds.of(it) == Kind.IMAGE }
-                viewer = Viewer.Images(pane.source, pane.path, images, images.indexOfFirst { it.pathName == e.pathName }.coerceAtLeast(0))
-            }
-            isText -> {
-                viewer = Viewer.Text(pane.source, path, e)
-            }
-            isArchive -> {
-                withLocalCopy(pane, e) { openArchive(pane, it) }
-            }
-            else -> {
-                withLocalCopy(pane, e, external)
-            }
-        }
-    }
     /** 强制内置查看，无视 useSystemDefaultOpener、无视 openers 默认 App，给长按「查看」菜单调用 */
     fun openFileInternalOnly(pane: PaneState, e: FEntry) {
         focus = pane.index
@@ -660,16 +625,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun openArchive(pane: PaneState, file: File) {
-        io("无法打开压缩包") {
-            val src = app.sources["zip:${file.path}"] ?: archivePasswords.run(file) { password ->
+        Ops.start("查看压缩包 ${file.name}", { job ->
+            val src = job.passwords.run(file, { job.stats.cancelled }) { password ->
+                if (!net.lingala.zip4j.ZipFile(file).use { it.isValidZipFile }) throw FsException("无法查看此压缩包")
                 ZipSource(file, password)
-            }.also { app.sources[it.id] = it }
+            }
 
-            withContext(Dispatchers.Main) {
+            kotlinx.coroutines.runBlocking(Dispatchers.Main) {
+                if (job.stats.cancelled) { src.close(); return@runBlocking }
+                app.sources[src.id] = src
                 val targetPane = panes[pane.index]
                 open(targetPane, "/", src)
             }
-        }
+        })
     }
 
     /** Short label for a pane: volume names instead of "0", archive names at their root. */

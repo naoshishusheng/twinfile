@@ -78,7 +78,7 @@ fun PaneView(
     val twin = LocalTwin.current
     val compact = vm.prefs.compact
     val rows = pane.visible
-    val showParent = pane.path.isNotEmpty() && vm.canGoUp(pane)
+    val showParent = pane.path.isNotEmpty() && (vm.canGoUp(pane) || pane.filter.isNotEmpty())
     val shape = RoundedCornerShape(14.dp)
     val touchSlop = LocalViewConfiguration.current.touchSlop
     val view = LocalView.current
@@ -195,7 +195,7 @@ private fun SearchPaneContent(
         Box(Modifier.fillMaxWidth().background(if (focused) twin.paneFocused else twin.pane)) {
             ParentRow(compact) {
                 vm.focus = pane.index
-                vm.closeSearch(pane)
+                vm.up(pane)
             }
         }
 
