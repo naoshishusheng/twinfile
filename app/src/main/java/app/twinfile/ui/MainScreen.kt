@@ -318,7 +318,7 @@ fun DialogHost(vm: MainViewModel, d: Dlg, close: () -> Unit, show: (Dlg) -> Unit
             }),
         )
         is Dlg.Filter -> InputDialog(
-            if (d.pane.searchMode) "过滤此次搜索" else "过滤当前文件夹",
+            if (d.pane.searchMode) "筛选此次搜索" else "过滤当前文件夹",
             if (d.pane.searchMode) d.pane.searchFilter else d.pane.filter,
             hint = "文件名包含…", onDismiss = close,
             leftButton = "清除" to { _: String ->
@@ -572,7 +572,7 @@ private fun TopBar(vm: MainViewModel, onMenu: () -> Unit, show: (Dlg) -> Unit, n
                 }()
                 if (!pane.recentView) {
                     item("全选") { vm.selectAll(pane) }()
-                    item(if (pane.searchMode) "搜索筛选" else "过滤") { show(Dlg.Filter(pane)) }()
+                    item(if (pane.searchMode) "筛选" else "过滤") { show(Dlg.Filter(pane)) }()
                     item("排序方式") { show(Dlg.Sort(pane)) }()
                     item(if (vm.prefs.showHidden) "不显示隐藏文件" else "显示隐藏文件") {
                         vm.prefs.update { showHidden = !showHidden }
