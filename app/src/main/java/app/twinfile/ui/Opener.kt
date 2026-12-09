@@ -65,7 +65,8 @@ object Opener {
     fun mime(name: String): String {
         val ext = Paths.extension(name)
         return when (ext) {
-            "apk", "apks", "xapk" -> "application/octet-stream"
+            "apk" -> "application/vnd.android.package-archive"
+            "apks", "xapk" -> "application/octet-stream"
             "md", "markdown" -> "text/markdown"
             "" -> "*/*"
             else -> MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "*/*"
