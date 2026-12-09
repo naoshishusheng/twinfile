@@ -978,8 +978,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 if (folder) pane.source.mkdir(path) else pane.source.createFile(path)
             } catch (e: Exception) {
+                val rawMsg = e.message.orEmpty()
+                val errText = when {
+                    "Operation not permitted" in rawMsg -> "操作不被允许"
+                    "Read-only" in rawMsg -> "目标位置只读"
+                    "No such file or directory" in rawMsg -> "上级目录不存在"
+                    "File name too long" in rawMsg -> "文件名过长"
+                    "Permission denied" in rawMsg -> "没有权限"
+                    else -> rawMsg
+                }
                 withContext(Dispatchers.Main) {
-                    onError(e.message ?: "创建失败")
+                    onError(errText)
                 }
                 return@io
             }
@@ -1024,8 +1033,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 pane.source.rename(oldPath, n)
             } catch (e: Exception) {
+                val rawMsg = e.message.orEmpty()
+                val errText = when {
+                    "Operation not permitted" in rawMsg -> "操作不被允许"
+                    "Read-only" in rawMsg -> "目标位置只读"
+                    "No such file or directory" in rawMsg -> "上级目录不存在"
+                    "File name too long" in rawMsg -> "文件名过长"
+                    "Permission denied" in rawMsg -> "没有权限"
+                    else -> rawMsg
+                }
                 withContext(Dispatchers.Main) {
-                    onError(e.message ?: "重命名失败")
+                    onError(errText)
                 }
                 return@io
             }
