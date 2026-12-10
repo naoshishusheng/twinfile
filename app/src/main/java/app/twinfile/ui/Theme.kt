@@ -74,7 +74,7 @@ private fun twinColors(accent: Color, dark: Boolean): TwinColors = if (dark) Twi
     text = Color(0xFF9FA8B4), other = Color(0xFF8F939B),
     pdf = Color(0xFFE08A84), doc = Color(0xFF8FB0E8), sheet = Color(0xFF83C79E), slide = Color(0xFFE3A57B),
     code = Color(0xFFADA4E0),
-    error = darkColorScheme().error, warning = Color(0xFFFFD54F), success = Color(0xFF22AA22),
+    error = darkColorScheme().error, warning = Color(0xFFFFD54F), success = Color(0xFF81C784),
 ) else TwinColors(
     paneFocused = Color(0xFFFFFFFF), pane = Color(0xFFEFEFEC), paneBorder = accent,
     selection = accent.copy(alpha = 0.14f), muted = Color(0xFF7B7D84),
@@ -83,7 +83,7 @@ private fun twinColors(accent: Color, dark: Boolean): TwinColors = if (dark) Twi
     text = Color(0xFF5B6573), other = Color(0xFF878B93),
     pdf = Color(0xFFC2453F), doc = Color(0xFF3B6FC4), sheet = Color(0xFF2E8A57), slide = Color(0xFFC46A2E),
     code = Color(0xFF6A5FB0),
-    error = lightColorScheme().error, warning = Color(0xFF805600), success = Color(0xFF22AA22),
+    error = lightColorScheme().error, warning = Color(0xFF805600), success = Color(0xFF237A39),
 )
 
 private fun schemeFor(accent: Color, dark: Boolean): ColorScheme = if (dark) darkColorScheme(

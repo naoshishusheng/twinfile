@@ -84,6 +84,11 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Cancel
+import androidx.compose.material.icons.filled.Block
+import androidx.compose.material.icons.filled.HourglassEmpty
+import androidx.compose.material.icons.filled.Search
 import app.twinfile.ops.OpWarning
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -500,7 +505,8 @@ private fun SearchJobCard(pane: PaneState, onCancel: (PaneState) -> Unit) {
     Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.secondaryContainer) {
         Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f).padding(vertical = 2.dp)) {
+                Icon(Icons.Filled.Search, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
+                Column(Modifier.weight(1f).padding(start = 8.dp, top = 2.dp, bottom = 2.dp)) {
                     Text("搜索 ${pane.searchQuery}", fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(
@@ -529,13 +535,21 @@ private fun JobCard(job: OpJob) {
         if (job.state == OpJob.State.RUNNING) while (true) { delay(250); tick++ }
         if (job.state == OpJob.State.DONE || job.state == OpJob.State.CANCELLED) { delay(1500); Ops.dismiss(job) }
     }
+    val (statusIcon, statusColor) = when (job.state) {
+        OpJob.State.RUNNING -> Icons.Filled.HourglassEmpty to MaterialTheme.colorScheme.primary
+        OpJob.State.DONE -> Icons.Filled.CheckCircle to twin.success
+        OpJob.State.FAILED -> Icons.Filled.Cancel to twin.error
+        OpJob.State.CANCELLED -> Icons.Filled.Block to twin.muted
+    }
     val s = job.stats
     tick // read here so the card recomposes on every poll
     Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.secondaryContainer) {
         Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(job.title, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Icon(statusIcon, null, Modifier.size(20.dp), tint = statusColor)
+                Column(Modifier.weight(1f).padding(start = 8.dp)) {
+                    Text(job.title, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        color = if (job.state == OpJob.State.DONE || job.state == OpJob.State.FAILED) statusColor else MaterialTheme.colorScheme.onSecondaryContainer)
                     val status = when (job.state) {
                         OpJob.State.RUNNING -> buildString {
                             append("${s.doneFiles}/${s.totalFiles}")
@@ -547,7 +561,7 @@ private fun JobCard(job: OpJob) {
                         OpJob.State.FAILED -> "失败：${job.error}"
                     }
                     Text(status, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                        color = if (job.state == OpJob.State.FAILED) LocalTwin.current.error else twin.muted)
+                        color = if (job.state == OpJob.State.DONE || job.state == OpJob.State.FAILED) statusColor else twin.muted)
                 }
                 IconButton({ if (job.state == OpJob.State.RUNNING) job.cancel() else Ops.dismiss(job) }, Modifier.size(36.dp)) {
                     Icon(Icons.Filled.Close, if (job.state == OpJob.State.RUNNING) "取消" else "关闭", Modifier.size(18.dp))
