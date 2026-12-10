@@ -135,6 +135,12 @@ enum class Screen { MAIN, TRASH, APPS, NETWORK, CLOUD, PC, SETTINGS }
 @Composable
 fun MainScreen(vm: MainViewModel, navigate: (Screen) -> Unit, openFile: (PaneState, FEntry) -> Unit,
                fileActions: FileActions) {
+    TrashHost(vm) { MainScreenContent(vm, navigate, openFile, fileActions) }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun MainScreenContent(vm: MainViewModel, navigate: (Screen) -> Unit, openFile: (PaneState, FEntry) -> Unit, fileActions: FileActions) {
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     val snack = remember { SnackbarHostState() }
@@ -231,7 +237,7 @@ fun MainScreen(vm: MainViewModel, navigate: (Screen) -> Unit, openFile: (PaneSta
                 OpsPanel(vm.panes, onCancelSearch = { vm.cancelSearch(it) })
                 vm.clip?.let { c -> if (!active.selecting && !active.recentView && !active.searchMode) PasteBar(vm, c, active) }
                 vm.searchClip?.let { c -> if (!active.selecting && !active.recentView && !active.searchMode) SearchPasteBar(vm, c, active) }
-                if (active.selecting) { if (active.searchMode) SearchSelectionBar(vm, active, show = { dlg = it }) else SelectionBar(vm, active, show = { dlg = it }) }
+                if (active.selecting) { if (active.trashView) TrashSelectionBar(vm, active) else if (active.searchMode) SearchSelectionBar(vm, active, show = { dlg = it }) else SelectionBar(vm, active, show = { dlg = it }) }
                 else BottomBar(vm, active, show = { dlg = it }, sheet = sheet, recent = { vm.showRecent() })
             }
             BookmarkPanel(vm, sheet)
@@ -324,7 +330,7 @@ fun DialogHost(vm: MainViewModel, d: Dlg, close: () -> Unit, show: (Dlg) -> Unit
             }),
         )
         is Dlg.Filter -> InputDialog(
-            if (d.pane.recentView) "筛选最近文件" else if (d.pane.searchMode) "筛选此次搜索" else "过滤当前文件夹",
+            if (d.pane.trashView) "筛选回收站" else if (d.pane.recentView) "筛选最近文件" else if (d.pane.searchMode) "筛选此次搜索" else "过滤当前文件夹",
             if (d.pane.searchMode) d.pane.searchFilter else d.pane.filter,
             hint = "文件名包含…", onDismiss = close,
             leftButton = "清除" to { _: String ->
@@ -333,6 +339,7 @@ fun DialogHost(vm: MainViewModel, d: Dlg, close: () -> Unit, show: (Dlg) -> Unit
             },
             buttons = listOf("确定" to { f: String ->
                 if (d.pane.searchMode) d.pane.searchFilter = f.trim() else d.pane.filter = f.trim()
+                if (d.pane.trashView) vm.clearSelection(d.pane)
                 close()
             }),
         )
@@ -430,7 +437,7 @@ fun DialogHost(vm: MainViewModel, d: Dlg, close: () -> Unit, show: (Dlg) -> Unit
                 it.path = actionParent
                 it.raw = es
             }
-            val otherSame = vm.other.recentView || (vm.other.source === actionSource && vm.other.path == actionParent)
+            val otherSame = vm.other.recentView || vm.other.trashView || (vm.other.source === actionSource && vm.other.path == actionParent)
             val isLocal = actionSource === vm.app.local
             val actions = buildList {
                 if (searchHit != null) {
@@ -481,7 +488,7 @@ fun DialogHost(vm: MainViewModel, d: Dlg, close: () -> Unit, show: (Dlg) -> Unit
                             vm.panes[1] -> " ←"
                             else -> ""
                         }
-                        add(MenuAction("解压$arrow", Icons.Filled.Unarchive, isLocal && !vm.other.recentView) { fileActions.extract(actionPane, single, toOther = true) })
+                        add(MenuAction("解压$arrow", Icons.Filled.Unarchive, isLocal && !vm.other.recentView && !vm.other.trashView) { fileActions.extract(actionPane, single, toOther = true) })
                     }
                     add(MenuAction("解压到此处", Icons.Filled.Unarchive, isLocal && searchHit == null) { fileActions.extract(p, single, toOther = false) })
                 }
@@ -507,8 +514,10 @@ fun DialogHost(vm: MainViewModel, d: Dlg, close: () -> Unit, show: (Dlg) -> Unit
 @Composable
 private fun TopBar(vm: MainViewModel, onMenu: () -> Unit, show: (Dlg) -> Unit, navigate: (Screen) -> Unit) {
     val pane = vm.active
+    val trash = LocalTrashUi.current
+    var trashSortDialog by remember { mutableStateOf(false) }
     val detailsScrollState = rememberScrollState()
-    LaunchedEffect(pane.index, pane.path, pane.source) {
+    LaunchedEffect(pane.index, pane.path, pane.source, pane.trashView) {
         detailsScrollState.scrollTo(0)
     }
     val twin = LocalTwin.current
@@ -528,6 +537,15 @@ private fun TopBar(vm: MainViewModel, onMenu: () -> Unit, show: (Dlg) -> Unit, n
                 if (pane.searchMode) {
                     val summary = pane.searchSummary
                     val status = when {
+                        pane.trashView -> trashVisible(pane, trash.records).let { rows ->
+                            buildList {
+                                add("${rows.count { it.isDir }} 个文件夹")
+                                add("${rows.count { !it.isDir }} 个文件")
+                                if (pane.searchFilter.isNotBlank()) add("筛选")
+                                val days = vm.prefs.trashAutoCleanDays
+                                if (days > 0) add("超过 $days 天的项目会自动清理")
+                            }.joinToString(" · ")
+                        }
                         pane.recentView -> (if (pane.recentOpened) "最近打开" else "新增/修改") + " · ${pane.sortedSearchResults.size} 项" + when { pane.searchLoading -> " · 查询中"; pane.searchCancelled -> " · 已中断"; pane.searchError != null -> " · 查询失败"; else -> "" }
                         pane.searchLoading -> "正在搜索 · 已找到 ${pane.searchResults.size} 项"
                         pane.searchError != null -> "搜索失败 · 已找到 ${pane.searchResults.size} 项"
@@ -536,7 +554,18 @@ private fun TopBar(vm: MainViewModel, onMenu: () -> Unit, show: (Dlg) -> Unit, n
                             if (summary.directoriesSkipped > 0) " · 跳过 ${summary.directoriesSkipped} 个目录" else ""
                         else -> "搜索结果 · ${pane.searchResults.size} 项"
                     }
-                    Text(status, Modifier.padding(start = 6.dp), fontSize = 12.sp, color = twin.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (pane.trashView) {
+                        Text(
+                            status,
+                            Modifier.fillMaxWidth().padding(start = 6.dp).horizontalScroll(detailsScrollState),
+                            fontSize = 12.sp,
+                            color = twin.muted,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    } else {
+                        Text(status, Modifier.padding(start = 6.dp), fontSize = 12.sp, color = twin.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                 } else {
                     val dirs = pane.visible.count { it.isDir }
                     val files = pane.visible.size - dirs
@@ -590,21 +619,22 @@ private fun TopBar(vm: MainViewModel, onMenu: () -> Unit, show: (Dlg) -> Unit, n
                 item("刷新") {
                     vm.clearHighlight(vm.active)
                     vm.clearHighlight(vm.other)
-                    if (pane.recentView) vm.startRecent(pane) else if (pane.searchMode) vm.startSearch(pane) else vm.refreshAll()
+                    if (pane.trashView) vm.refreshAll() else if (pane.recentView) vm.startRecent(pane) else if (pane.searchMode) vm.startSearch(pane) else vm.refreshAll()
                 }()
                 run {
-                    item("全选") { vm.selectAll(pane) }()
+                    item("全选") { if (pane.trashView) pane.searchSelected = trashVisible(pane, trash.records).map { it.key() }.toSet() else vm.selectAll(pane) }()
                     item(if (pane.searchMode) "筛选" else "过滤") { show(Dlg.Filter(pane)) }()
-                    item("排序方式") { show(Dlg.Sort(pane)) }()
-                    item(if (vm.prefs.showHidden) "不显示隐藏文件" else "显示隐藏文件") {
+                    item("排序方式") { if (pane.trashView) trashSortDialog = true else show(Dlg.Sort(pane)) }()
+                    if (!pane.trashView) item(if (vm.prefs.showHidden) "不显示隐藏文件" else "显示隐藏文件") {
                         vm.prefs.update { showHidden = !showHidden }
                         }()
-                    if (!pane.recentView) {
+                    if (!pane.recentView && !pane.trashView) {
                         item("添加书签") { vm.addBookmark(pane) }()
                         if (pane.source.phonePaths) item("设为首页") { vm.setHome(pane) }()
                     }
                 }
-                if (pane.recentView) item("返回目录") { vm.closeSearch(pane) }()
+                if (pane.trashView) item("清空回收站") { if (!trash.busy && trash.records.isNotEmpty()) trash.purge = trash.records.toList() }()
+                if (pane.recentView || pane.trashView) item("返回目录") { vm.closeSearch(pane) }()
                 if (vm.prefs.dualPane) item("交换窗口") { vm.swapPanes() }()
                 item(if (vm.prefs.dualPane) "切换为单栏" else "切换为双栏") { vm.prefs.update { dualPane = !dualPane } }()
                 HorizontalDivider()
@@ -612,6 +642,7 @@ private fun TopBar(vm: MainViewModel, onMenu: () -> Unit, show: (Dlg) -> Unit, n
             }
         }
     }
+    if (trashSortDialog && pane.trashView) TrashSortDialog(pane) { trashSortDialog = false }
 }
 
 /** The folder path as tappable segments; long press types a path instead. */
@@ -621,6 +652,7 @@ private fun Breadcrumb(vm: MainViewModel, pane: PaneState, onLong: () -> Unit) {
     val twin = LocalTwin.current
     val realCrumbs = vm.crumbs(pane)
     val crumbs = when {
+        pane.trashView -> listOf("回收站" to "\u0000search")
         pane.recentView -> listOf("最近文件" to "\u0000search")
         pane.searchMode -> realCrumbs + ("搜索" to "\u0000search")
         else -> realCrumbs
@@ -628,7 +660,7 @@ private fun Breadcrumb(vm: MainViewModel, pane: PaneState, onLong: () -> Unit) {
     val state = rememberLazyListState()
     val scope = rememberCoroutineScope()
     // Keep the current virtual or real location in view.
-    LaunchedEffect(pane.path, pane.source, pane.searchMode, pane.recentView) { state.scrollToItem(crumbs.lastIndex) }
+    LaunchedEffect(pane.path, pane.source, pane.searchMode, pane.recentView, pane.trashView) { state.scrollToItem(crumbs.lastIndex) }
     LazyRow(state = state, verticalAlignment = Alignment.CenterVertically) {
         itemsIndexed(crumbs, key = { _, c -> c.second }) { i, (label, path) ->
             val isSearchCrumb = path == "\u0000search"
@@ -696,7 +728,7 @@ private fun PasteBar(vm: MainViewModel, c: MainViewModel.Clip, pane: PaneState) 
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun BarButton(icon: ImageVector, label: String, enabled: Boolean = true, onLong: (() -> Unit)? = null, onClick: () -> Unit) {
+internal fun BarButton(icon: ImageVector, label: String, enabled: Boolean = true, onLong: (() -> Unit)? = null, onClick: () -> Unit) {
     val tint = if (enabled) MaterialTheme.colorScheme.onSurface else LocalTwin.current.muted.copy(alpha = 0.4f)
     Box(
         Modifier.size(52.dp, 48.dp).clip(RoundedCornerShape(12.dp))
@@ -719,9 +751,9 @@ private fun BottomBar(vm: MainViewModel, pane: PaneState, show: (Dlg) -> Unit, s
         // Hint that the bar can be pulled up for bookmarks.
         Box(Modifier.padding(top = 4.dp).size(28.dp, 3.dp).clip(RoundedCornerShape(2.dp)).background(LocalTwin.current.muted.copy(alpha = 0.35f)))
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-            BarButton(Icons.AutoMirrored.Filled.ArrowBack, "后退", pane.canBack || pane.recentView) { vm.back(pane) }
-            BarButton(Icons.AutoMirrored.Filled.ArrowForward, "前进", pane.canForward && !pane.recentView) { vm.forward(pane) }
-            BarButton(Icons.Filled.Add, "新建", !pane.recentView) { show(Dlg.NewItem(pane)) }
+            BarButton(Icons.AutoMirrored.Filled.ArrowBack, "后退", pane.canBack || pane.recentView || pane.trashView) { vm.back(pane) }
+            BarButton(Icons.AutoMirrored.Filled.ArrowForward, "前进", pane.canForward && !pane.recentView && !pane.trashView) { vm.forward(pane) }
+            BarButton(Icons.Filled.Add, "新建", !pane.recentView && !pane.trashView) { show(Dlg.NewItem(pane)) }
             if (vm.prefs.dualPane) BarButton(Icons.Filled.SwapHoriz, "同步到另一栏（长按交换）", onLong = { vm.swapPanes() }) { vm.syncOther() }
             else BarButton(Icons.Filled.Refresh, "刷新") { if (pane.recentView) vm.startRecent(pane) else vm.refreshAll() }
             BarButton(Icons.Filled.History, "最近文件") { recent() }
@@ -762,7 +794,7 @@ private fun SearchSelectionBar(vm: MainViewModel, pane: PaneState, show: (Dlg) -
 private fun SelectionBar(vm: MainViewModel, pane: PaneState, show: (Dlg) -> Unit) {
     var more by remember { mutableStateOf(false) }
     val dual = vm.prefs.dualPane
-    val otherSame = vm.other.recentView || (vm.other.source === pane.source && vm.other.path == pane.path)
+    val otherSame = vm.other.recentView || vm.other.trashView || (vm.other.source === pane.source && vm.other.path == pane.path)
     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
         // Two panes: straight to the other one. One pane: onto the clipboard, paste anywhere.
         if (dual) {

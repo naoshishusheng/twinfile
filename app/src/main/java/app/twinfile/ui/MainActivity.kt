@@ -275,7 +275,7 @@ class MainActivity : ComponentActivity() {
                     null -> {}
                 }
             }
-            Screen.TRASH -> PageSafeWrap { TrashScreen(vm, back) }
+            Screen.TRASH -> { androidx.compose.runtime.LaunchedEffect(Unit) { vm.showTrash(); screen = Screen.MAIN } }
             Screen.SETTINGS -> PageSafeWrap { SettingsScreen(vm, back) }
             Screen.APPS -> PageSafeWrap {
                 AppsScreen(vm, back) { f ->
@@ -391,7 +391,7 @@ class MainActivity : ComponentActivity() {
         }
 
         override fun extract(pane: PaneState, e: FEntry, toOther: Boolean) {
-            if (toOther && vm.other.recentView) {
+            if (toOther && (vm.other.recentView || vm.other.trashView)) {
                 vm.say("请先在目标栏打开文件夹")
                 return
             }

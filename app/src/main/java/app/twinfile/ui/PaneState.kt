@@ -19,10 +19,14 @@ import app.twinfile.fs.sortedBy
 data class Loc(val source: String, val path: String)
 
 /** Everything one pane shows; all fields are Compose state. */
-enum class PaneMode { DIRECTORY, SEARCH, RECENT }
+enum class PaneMode { DIRECTORY, SEARCH, RECENT, TRASH }
 
 class PaneState(val index: Int, source: FileSource, private val showHidden: () -> Boolean) {
     internal var archiveReturn: ArchiveReturn? = null
+    var trashView by mutableStateOf(false)
+    var trashSort by mutableStateOf(TrashSort.DELETED)
+    var trashReverse by mutableStateOf(false)
+    var trashList by mutableStateOf(LazyListState())
     var recentView by mutableStateOf(false)
     var recentOpened by mutableStateOf(true)
     var recentModifiedList = LazyListState()
@@ -38,7 +42,7 @@ class PaneState(val index: Int, source: FileSource, private val showHidden: () -
     // Global search is kept separate from [raw] and [filter], which belong to the
     // current-directory listing/filter UI. Each pane owns its own search session.
     var searchMode by mutableStateOf(false)
-    val mode: PaneMode get() = if (recentView) PaneMode.RECENT else if (searchMode) PaneMode.SEARCH else PaneMode.DIRECTORY
+    val mode: PaneMode get() = if (trashView) PaneMode.TRASH else if (recentView) PaneMode.RECENT else if (searchMode) PaneMode.SEARCH else PaneMode.DIRECTORY
     var searchQuery by mutableStateOf("")
     /** Client-side filter for the current transient search result list. */
     var searchFilter by mutableStateOf("")

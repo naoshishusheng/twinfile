@@ -142,27 +142,51 @@ fun SortDialog(
     var by by remember { mutableStateOf(initialSort.by) }
     var reverse by remember { mutableStateOf(initialSort.reverse) }
     var folderOnly by remember { mutableStateOf(folderOnlyInitially) }
+    SortOptionsDialog(
+        pane, listOf(SortBy.NAME to "名称", SortBy.DATE to "修改时间", SortBy.SIZE to "大小", SortBy.TYPE to "类型"),
+        by, { by = it }, reverse, { reverse = it }, onDismiss,
+        onApply = { onApply(SortSpec(by, reverse), folderOnly) },
+        scope = { CheckRow(scopeLabel, folderOnly) { folderOnly = it } },
+    )
+}
+
+@Composable
+internal fun TrashSortDialog(pane: PaneState, onDismiss: () -> Unit) {
+    var by by remember { mutableStateOf(pane.trashSort) }
+    var reverse by remember { mutableStateOf(pane.trashReverse) }
+    SortOptionsDialog(
+        pane, TrashSort.entries.map { it to it.label }, by, { by = it }, reverse, { reverse = it },
+        onDismiss = onDismiss, onApply = { pane.trashSort = by; pane.trashReverse = reverse; onDismiss() },
+    )
+}
+
+@Composable
+private fun <T> SortOptionsDialog(
+    pane: PaneState, labels: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit,
+    reverse: Boolean, onReverse: (Boolean) -> Unit, onDismiss: () -> Unit, onApply: () -> Unit,
+    scope: (@Composable () -> Unit)? = null,
+) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("排序 · ${if (pane.index == 0) "左" else "右"}窗口") },
         text = {
             Column {
-                val labels = listOf(SortBy.NAME to "名称", SortBy.DATE to "修改时间", SortBy.SIZE to "大小", SortBy.TYPE to "类型")
                 labels.chunked(2).forEach { row ->
                     Row {
                         row.forEach { (k, l) ->
-                            Row(Modifier.weight(1f).clickable { by = k }, verticalAlignment = Alignment.CenterVertically) {
-                                RadioButton(by == k, { by = k })
+                            Row(Modifier.weight(1f).clickable { onSelect(k) }, verticalAlignment = Alignment.CenterVertically) {
+                                RadioButton(selected == k, { onSelect(k) })
                                 Text(l)
                             }
                         }
+                        if (row.size == 1) Spacer(Modifier.weight(1f))
                     }
                 }
-                CheckRow("逆向排序", reverse) { reverse = it }
-                CheckRow(scopeLabel, folderOnly) { folderOnly = it }
+                CheckRow("逆向排序", reverse, onReverse)
+                scope?.invoke()
             }
         },
-        confirmButton = { TextButton({ onApply(SortSpec(by, reverse), folderOnly) }) { Text("确定") } },
+        confirmButton = { TextButton(onApply) { Text("确定") } },
         dismissButton = { TextButton(onDismiss) { Text("取消") } },
     )
 }

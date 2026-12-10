@@ -187,7 +187,7 @@ fun Drawer(vm: MainViewModel, close: () -> Unit, navigate: (Screen) -> Unit) {
             DrawerItem(Icons.Filled.Lan, "网络位置") { close(); navigate(Screen.NETWORK) }
             DrawerItem(Icons.Filled.Computer, "电脑") { close(); navigate(Screen.PC) }
             DrawerItem(Icons.Filled.History, "最近文件") { vm.showRecent(); close() }
-            DrawerItem(Icons.Filled.DeleteOutline, "回收站") { close(); navigate(Screen.TRASH) }
+            DrawerItem(Icons.Filled.DeleteOutline, "回收站") { vm.showTrash(); close() }
             DrawerItem(Icons.Filled.Apps, "已安装应用") { close(); navigate(Screen.APPS) }
             DrawerItem(Icons.Filled.Settings, "设置") { close(); navigate(Screen.SETTINGS) }
             Spacer(Modifier.height(8.dp))

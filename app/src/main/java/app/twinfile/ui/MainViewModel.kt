@@ -180,7 +180,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Opens the search UI without starting a scan; the user submits the query explicitly. */
     fun openSearch(pane: PaneState) {
-        if (pane.recentView) return say("请先打开一个文件夹")
+        if (pane.recentView || pane.trashView) return say("请先打开一个文件夹")
         if (pane.searchLoading) cancelSearch(pane)
         // Opening the dialog does not replace the directory listing. Search mode begins
         // only after the user submits a keyword.
@@ -197,7 +197,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun startSearch(pane: PaneState, keyword: String = pane.searchQuery) {
         val query = keyword.trim()
         if (query.isEmpty()) return say("请输入搜索关键词")
-        if (pane.recentView) return say("请先打开一个文件夹")
+        if (pane.recentView || pane.trashView) return say("请先打开一个文件夹")
 
         stopSearchJob(pane)
         val source = pane.source
@@ -281,7 +281,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** Leaves search mode and discards its transient results. */
+    fun showTrash(pane: PaneState = active) {
+        closeSearch(pane)
+        clearSelection(pane)
+        pane.trashView = true
+        pane.searchMode = true
+        pane.searchFilter = ""
+        pane.trashSort = TrashSort.DELETED
+        pane.trashReverse = false
+        pane.trashList = LazyListState()
+    }
+
     fun closeSearch(pane: PaneState) {
+        if (pane.trashView) { pane.swipeKey = null; pane.swipeOffset = 0f }
+        pane.trashView = false
         stopSearchJob(pane)
         pane.searchMode = false
         pane.recentView = false
@@ -507,7 +520,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun back(pane: PaneState) {
-        if (pane.recentView) { up(pane); return }
+        if (pane.recentView || pane.trashView) { up(pane); return }
         if (pane.path == "/" && restoreArchiveReturn(pane)) return
         val loc = pane.back.removeLastOrNull() ?: return
         pane.forward.addLast(pane.loc)
@@ -626,6 +639,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun syncOther() {
+        if (active.trashView) { showTrash(other); return }
         if (active.recentView) { showRecent(other, active.recentOpened); return }
         open(other, active.path, active.source)
     }
@@ -655,6 +669,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         swap({ a.filter }, { a.filter = it }, { b.filter }, { b.filter = it })
         swap({ a.listState }, { a.listState = it }, { b.listState }, { b.listState = it })
         swap({ a.searchListState }, { a.searchListState = it }, { b.searchListState }, { b.searchListState = it })
+        swap({ a.trashView }, { a.trashView = it }, { b.trashView }, { b.trashView = it })
+        swap({ a.trashSort }, { a.trashSort = it }, { b.trashSort }, { b.trashSort = it })
+        swap({ a.trashReverse }, { a.trashReverse = it }, { b.trashReverse }, { b.trashReverse = it })
+        swap({ a.trashList }, { a.trashList = it }, { b.trashList }, { b.trashList = it })
         swap({ a.recentView }, { a.recentView = it }, { b.recentView }, { b.recentView = it })
         swap({ a.recentOpened }, { a.recentOpened = it }, { b.recentOpened }, { b.recentOpened = it })
         swap({ a.recentModifiedList }, { a.recentModifiedList = it }, { b.recentModifiedList }, { b.recentModifiedList = it })
@@ -886,7 +904,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     ) {
         val selectedHits = hits.distinctBy { it.source.id to it.path }
         if (selectedHits.isEmpty()) return
-        if (target.recentView) return say("请先在目标栏打开文件夹")
+        if (target.recentView || target.trashView) return say("请先在目标栏打开文件夹")
         if (selectedHits.any { hit ->
                 hit.source === target.source && (
                     (move && hit.parentPath == target.path) ||
@@ -1193,7 +1211,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     /** Copies or moves [entries] of [from] into the other pane's folder. */
     fun transfer(from: PaneState, entries: List<FEntry>, move: Boolean, toSamePane: Boolean = false) {
         val to = if (toSamePane) from else panes[1 - from.index]
-        if (to.recentView) return say("请先在目标栏打开文件夹")
+        if (to.recentView || to.trashView) return say("请先在目标栏打开文件夹")
         if (!toSamePane && from.source === to.source && from.path == to.path && move) return say("两个窗口是同一个文件夹")
         from.selected = emptySet()
 
@@ -1251,7 +1269,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun paste(pane: PaneState) {
-        if (pane.recentView) return say("请先打开目标文件夹")
+        if (pane.recentView || pane.trashView) return say("请先打开目标文件夹")
         searchClip?.let { pending ->
             transferSearchHitsTo(pane, pending.hits, pane, pending.move)
             return

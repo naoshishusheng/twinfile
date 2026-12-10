@@ -98,7 +98,9 @@ fun PaneView(
             }
     ) {
         if (showHeader) PaneHeader(vm.label(pane), pane, focused)
-        if (pane.searchMode) {
+        if (pane.trashView) {
+            TrashPaneContent(vm, pane, compact)
+        } else if (pane.searchMode) {
             SearchPaneContent(vm, pane, focused, compact, onSearchLongPress, onOpenFile)
         } else {
         // Folder change: the new listing slides in from the side it came from and fades up.
@@ -277,13 +279,14 @@ private fun SearchPaneContent(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun SearchResultRow(
+internal fun SearchResultRow(
     hit: SearchHit,
     compact: Boolean,
     selected: Boolean,
     swipeOffset: Float,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
+    subtitle: String? = null,
 ) {
     val twin = LocalTwin.current
     val held = swipeOffset != 0f
@@ -312,7 +315,7 @@ private fun SearchResultRow(
                 color = if (hit.hidden) twin.muted else MaterialTheme.colorScheme.onSurface,
             )
             Text(
-                (hit.recentTime?.let { Format.time(it) + " · " } ?: "") + hit.source.displayPath(hit.parentPath), fontSize = 11.sp, lineHeight = 14.sp,
+                subtitle ?: ((hit.recentTime?.let { Format.time(it) + " · " } ?: "") + hit.source.displayPath(hit.parentPath)), fontSize = 11.sp, lineHeight = 14.sp,
                 color = twin.muted, maxLines = 2, overflow = TextOverflow.Ellipsis,
             )
         }
@@ -335,13 +338,13 @@ private fun PaneHeader(label: String, pane: PaneState, focused: Boolean) {
         )
         Spacer(Modifier.width(6.dp))
         Text(
-            if (pane.recentView) "最近文件" else label,
+            if (pane.trashView) "回收站" else if (pane.recentView) "最近文件" else label,
             fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            color = if (pane.recentView) MaterialTheme.colorScheme.primary else if (focused) MaterialTheme.colorScheme.onSurface else twin.muted,
+            color = if (pane.recentView || pane.trashView) MaterialTheme.colorScheme.primary else if (focused) MaterialTheme.colorScheme.onSurface else twin.muted,
             modifier = Modifier.weight(1f),
         )
         when {
-            pane.recentView -> if (pane.searchFilter.isNotBlank()) Text("筛选", fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
+            pane.recentView || pane.trashView -> if (pane.searchFilter.isNotBlank()) Text("筛选", fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
             pane.searchMode && pane.searchFilter.isNotBlank() -> Text("搜索筛选", fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
             pane.searchMode -> Text("搜索", fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
             pane.filter.isNotBlank() -> Text("筛选", fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
@@ -351,7 +354,7 @@ private fun PaneHeader(label: String, pane: PaneState, focused: Boolean) {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ParentRow(compact: Boolean, onClick: () -> Unit) {
+internal fun ParentRow(compact: Boolean, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().combinedClickable(onClick = onClick)
             .padding(horizontal = 8.dp, vertical = if (compact) 5.dp else 8.dp),
@@ -439,7 +442,7 @@ private fun FileRow(
  * Sideways drag on a row toggles it; moving vertically afterwards applies the same state to
  * every row the finger crosses. Vertical drags are left to the list's own scrolling.
  */
-private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.swipeSelect(
+internal suspend fun androidx.compose.ui.input.pointer.PointerInputScope.swipeSelect(
     list: LazyListState,
     slop: Float,
     enterPx: Float,

@@ -76,7 +76,7 @@ class Trash(private val volumeRootOf: (String) -> String?) {
     }
 
     fun purge(item: Item) {
-        item.file.deleteRecursively()
+        if (!item.file.deleteRecursively()) throw FsException("无法彻底删除：${item.name}")
         purgeBox(item)
     }
 
