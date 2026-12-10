@@ -172,6 +172,7 @@ fun PaneView(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun SearchPaneContent(
     vm: MainViewModel,
@@ -192,15 +193,6 @@ private fun SearchPaneContent(
     val view = LocalView.current
     val enterPx = with(LocalDensity.current) { 56.dp.toPx() }
     Column(Modifier.fillMaxSize()) {
-        // The parent row is deliberately outside the LazyColumn: it remains pinned
-        // while the search results scroll, just like a sticky parent entry in a folder.
-        Box(Modifier.fillMaxWidth().background(if (focused) twin.paneFocused else twin.pane)) {
-            ParentRow(compact) {
-                vm.focus = pane.index
-                vm.up(pane)
-            }
-        }
-
         LazyColumn(
             state = listState,
             modifier = Modifier.weight(1f).fillMaxWidth().pointerInput(pane) {
@@ -221,6 +213,13 @@ private fun SearchPaneContent(
                 )
             },
         ) {
+            val parentContent: @Composable () -> Unit = {
+                Box(Modifier.fillMaxWidth().background(if (focused) twin.paneFocused else twin.pane)) {
+                    ParentRow(compact) { vm.focus = pane.index; vm.up(pane) }
+                }
+            }
+            if (vm.prefs.stickyParent) stickyHeader(key = PARENT_KEY) { parentContent() }
+            else item(key = PARENT_KEY) { parentContent() }
             if (pane.sortedSearchResults.isNotEmpty()) {
                 // Positional keys deliberately preserve the list's absolute index/offset
                 // when results are appended or re-sorted. Gesture selection resolves the

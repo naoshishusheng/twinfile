@@ -478,7 +478,7 @@ private fun BookmarkEditor(vm: MainViewModel, b: Bookmark, close: () -> Unit) {
         },
         confirmButton = { TextButton(close) { Text("完成") } },
         dismissButton = {
-            TextButton({ vm.prefs.update { list.remove(b) }; close() }) { Text("删除", color = LocalTwin.current.error) }
+            TextButton({ vm.prefs.update { list.remove(b) }; close() }) { Text("移除", color = LocalTwin.current.error) }
         },
     )
 }
