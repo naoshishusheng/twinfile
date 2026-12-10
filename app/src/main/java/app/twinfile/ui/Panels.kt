@@ -495,6 +495,10 @@ private fun WarningCard(warning: OpWarning) {
             }
         }
     }
+    LaunchedEffect(warning) {
+        delay(5000)
+        Ops.dismiss(warning)
+    }
 }
 
 /** Search uses the same transient operation-card visual language as transfer/extract jobs. */
@@ -532,8 +536,24 @@ private fun JobCard(job: OpJob) {
     // Poll the worker's counters; they are plain fields, not Compose state.
     var tick by remember { mutableIntStateOf(0) }
     LaunchedEffect(job, job.state) {
-        if (job.state == OpJob.State.RUNNING) while (true) { delay(250); tick++ }
-        if (job.state == OpJob.State.DONE || job.state == OpJob.State.CANCELLED) { delay(1500); Ops.dismiss(job) }
+        when (job.state) {
+            OpJob.State.RUNNING -> {
+                while (true) {
+                    delay(250)
+                    tick++
+                }
+            }
+
+            OpJob.State.DONE, OpJob.State.CANCELLED -> {
+                delay(1500)
+                Ops.dismiss(job)
+            }
+
+            else -> {
+                delay(5000)
+                Ops.dismiss(job)
+            }
+        }
     }
     val (statusIcon, statusColor) = when (job.state) {
         OpJob.State.RUNNING -> Icons.Filled.HourglassEmpty to MaterialTheme.colorScheme.primary
