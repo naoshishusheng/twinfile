@@ -335,13 +335,13 @@ private fun PaneHeader(label: String, pane: PaneState, focused: Boolean) {
         )
         Spacer(Modifier.width(6.dp))
         Text(
-            label,
+            if (pane.recentView) "最近文件" else label,
             fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            color = if (focused) MaterialTheme.colorScheme.onSurface else twin.muted,
+            color = if (pane.recentView) MaterialTheme.colorScheme.primary else if (focused) MaterialTheme.colorScheme.onSurface else twin.muted,
             modifier = Modifier.weight(1f),
         )
         when {
-            pane.recentView -> Text(if (pane.searchFilter.isNotBlank()) "最近文件筛选" else "最近文件", fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
+            pane.recentView -> if (pane.searchFilter.isNotBlank()) Text("筛选", fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
             pane.searchMode && pane.searchFilter.isNotBlank() -> Text("搜索筛选", fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
             pane.searchMode -> Text("搜索", fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
             pane.filter.isNotBlank() -> Text("筛选", fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)

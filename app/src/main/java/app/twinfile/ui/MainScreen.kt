@@ -568,7 +568,10 @@ private fun TopBar(vm: MainViewModel, onMenu: () -> Unit, show: (Dlg) -> Unit, n
                 DropdownMenu(recentMenu, { recentMenu = false }) {
                     DropdownMenuItem({ Text(if (!pane.recentOpened) "✓ 新增/修改" else "新增/修改") }, { recentMenu = false; vm.switchRecent(pane, false) })
                     DropdownMenuItem({ Text(if (pane.recentOpened) "✓ 最近打开" else "最近打开") }, { recentMenu = false; vm.switchRecent(pane, true) })
-                    if (pane.recentOpened) DropdownMenuItem({ Text("清空打开记录") }, { recentMenu = false; clearRecent = true })
+                    if (pane.recentOpened) {
+                        HorizontalDivider()
+                        DropdownMenuItem({ Text("清空打开记录") }, { recentMenu = false; clearRecent = true })
+                    }
                 }
             }
             if (clearRecent) AlertDialog(onDismissRequest = { clearRecent = false }, title = { Text("清空打开记录") },

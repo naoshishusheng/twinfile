@@ -528,10 +528,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** The other pane jumps to this pane's folder. */
-    fun showRecent(pane: PaneState = active) {
+    fun showRecent(pane: PaneState = active, opened: Boolean = true) {
         closeSearch(pane)
         pane.selected = emptySet()
         pane.recentView = true
+        pane.recentOpened = opened
         pane.searchMode = true
         pane.searchFilter = ""
         pane.searchSort = SortSpec(SortBy.DATE)
@@ -625,7 +626,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun syncOther() {
-        if (active.recentView) { other.recentOpened = active.recentOpened; showRecent(other); return }
+        if (active.recentView) { showRecent(other, active.recentOpened); return }
         open(other, active.path, active.source)
     }
 

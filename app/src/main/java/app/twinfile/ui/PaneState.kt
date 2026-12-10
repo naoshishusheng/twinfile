@@ -24,7 +24,7 @@ enum class PaneMode { DIRECTORY, SEARCH, RECENT }
 class PaneState(val index: Int, source: FileSource, private val showHidden: () -> Boolean) {
     internal var archiveReturn: ArchiveReturn? = null
     var recentView by mutableStateOf(false)
-    var recentOpened by mutableStateOf(false)
+    var recentOpened by mutableStateOf(true)
     var recentModifiedList = LazyListState()
     var recentOpenedList = LazyListState()
     var source by mutableStateOf(source)
