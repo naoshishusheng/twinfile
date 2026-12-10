@@ -286,10 +286,19 @@ private fun SearchResultRow(
     onLongClick: () -> Unit,
 ) {
     val twin = LocalTwin.current
+    val held = swipeOffset != 0f
+    val shift by animateFloatAsState(
+        if (held) swipeOffset else 0f,
+        if (held) snap() else spring(
+            dampingRatio = 0.6f,
+            stiffness = 600f
+        ),
+        label = "swipe",
+    )
     Row(
         Modifier.fillMaxWidth()
-            .graphicsLayer { translationX = swipeOffset }
             .background(if (selected) twin.selection else androidx.compose.ui.graphics.Color.Transparent)
+            .graphicsLayer { translationX = shift }
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(horizontal = 8.dp, vertical = if (compact) 4.dp else 7.dp),
         verticalAlignment = Alignment.CenterVertically,
