@@ -511,16 +511,16 @@ private fun SearchJobCard(pane: PaneState, onCancel: (PaneState) -> Unit) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Filled.Search, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
                 Column(Modifier.weight(1f).padding(start = 8.dp, top = 2.dp, bottom = 2.dp)) {
-                    Text("搜索 ${pane.searchQuery}", fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                    Text(if (pane.recentView) "查询最近文件" else "搜索 ${pane.searchQuery}", fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(
-                        "已检查 ${progress?.directoriesVisited ?: 0} 个目录 · " +
+                        (if (pane.recentView) "" else "已检查 ${progress?.directoriesVisited ?: 0} 个目录 · ") +
                             "${progress?.entriesVisited ?: 0} 个条目 · 找到 ${pane.searchResults.size} 项",
                         fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, color = twin.muted,
                     )
                 }
                 IconButton({ onCancel(pane) }, Modifier.size(36.dp)) {
-                    Icon(Icons.Filled.Close, "中断搜索", Modifier.size(18.dp))
+                    Icon(Icons.Filled.Close, if (pane.recentView) "中断查询" else "中断搜索", Modifier.size(18.dp))
                 }
             }
             Box(Modifier.padding(end = 8.dp, top = 4.dp)) {

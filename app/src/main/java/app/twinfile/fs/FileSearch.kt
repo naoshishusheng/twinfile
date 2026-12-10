@@ -13,6 +13,7 @@ data class SearchHit(
     val entry: FEntry,
     /** True when any directory between the search root and this item is hidden. */
     val hiddenAncestor: Boolean = false,
+    val recentTime: Long? = null,
 ) {
     val hidden: Boolean get() = hiddenAncestor || entry.hidden
     /** Full source path; do not rebuild this from [entry.name] (ID-backed sources use pathName). */

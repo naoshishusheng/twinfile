@@ -35,6 +35,12 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.ensureActive
+import app.twinfile.fs.RecentFiles
+import app.twinfile.fs.RecentFileIndex
+import app.twinfile.fs.RecentFile
+import app.twinfile.fs.SearchHit
+import app.twinfile.fs.SortBy
 import kotlinx.coroutines.withContext
 import app.twinfile.fs.ZipSource
 import java.io.File
@@ -278,6 +284,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun closeSearch(pane: PaneState) {
         stopSearchJob(pane)
         pane.searchMode = false
+        pane.recentView = false
         pane.searchSelected = emptySet()
         // Keep the last keyword so the next search dialog can reuse it.
         pane.searchResults.clear()
@@ -500,6 +507,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun back(pane: PaneState) {
+        if (pane.recentView) { up(pane); return }
         if (pane.path == "/" && restoreArchiveReturn(pane)) return
         val loc = pane.back.removeLastOrNull() ?: return
         pane.forward.addLast(pane.loc)
@@ -524,14 +532,100 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         closeSearch(pane)
         pane.selected = emptySet()
         pane.recentView = true
+        pane.searchMode = true
+        pane.searchFilter = ""
+        pane.searchSort = SortSpec(SortBy.DATE)
+        startRecent(pane)
         if (!prefs.recentHintShown) {
             prefs.update { recentHintShown = true }
             say("仅聚合可读取的本地公共文件，不包含受限目录和回收站")
         }
     }
 
+    fun switchRecent(pane: PaneState, opened: Boolean) {
+        if (!pane.recentView || pane.recentOpened == opened) return
+        pane.recentOpened = opened
+        pane.searchFilter = ""
+        startRecent(pane)
+    }
+
+    fun startRecent(pane: PaneState) {
+        if (!pane.recentView) return
+        stopSearchJob(pane)
+        val generation = pane.searchGeneration
+        val opened = pane.recentOpened
+        val hidden = prefs.showHidden
+        val history = prefs.openedFiles.toList()
+        pane.searchListState = if (opened) pane.recentOpenedList else pane.recentModifiedList
+        pane.searchSelected = emptySet()
+        pane.searchResults.clear()
+        pane.searchLoading = true
+        pane.searchCancelled = false
+        pane.searchError = null
+        pane.searchSummary = null
+        pane.searchProgress = null
+        fun publish(records: List<RecentFile>, count: Int) {
+            if (pane.searchGeneration != generation) return
+            pane.searchResults.clear()
+            pane.searchResults.addAll(records.map { r ->
+                SearchHit(app.local, Paths.parent(r.path) ?: "/", r.entry,
+                    hiddenAncestor = r.path.split('/').any { it.startsWith('.') }, recentTime = r.changedAt)
+            })
+            pane.searchProgress = SearchProgress(0, count.toLong(), records.size, 0)
+        }
+        searchJobs[pane.index] = viewModelScope.launch {
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    val task = coroutineContext
+                    if (opened) history.mapNotNull { h ->
+                        task.ensureActive()
+                        val file = File(h.path)
+                        val entry = runCatching { app.local.stat(h.path) }.getOrNull()
+                        if (entry == null || entry.isDir || !file.canRead() || (!hidden && h.path.split('/').any { it.startsWith('.') })) null
+                        else RecentFile(h.path, entry, h.time)
+                    } else {
+                        val roots = Volumes.list(app).map { File(it.path).canonicalFile }.distinct()
+                        val index = RecentFileIndex(RecentFiles.LIMIT)
+                        val available = RecentFiles.indexed(app, roots, hidden, index) { task.ensureActive() }
+                        withContext(Dispatchers.Main) { publish(index.snapshot(), 0) }
+                        var last = 0L
+                        var finalCount = 0
+                        index.scan(roots, hidden, { task.ensureActive() }) { count ->
+                            finalCount = count
+                            val now = System.nanoTime()
+                            if (now - last > 350_000_000L) {
+                                last = now
+                                val snapshot = index.snapshot()
+                                viewModelScope.launch { if (pane.searchLoading) publish(snapshot, count) }
+                            }
+                        }
+                        if (!available) withContext(Dispatchers.Main) {
+                            if (pane.searchGeneration == generation) Ops.warn("最近文件查询警告", "系统索引不可用，当前按文件修改时间收集")
+                        }
+                        val finalSnapshot = index.snapshot()
+                        withContext(Dispatchers.Main) { publish(finalSnapshot, finalCount) }
+                        finalSnapshot
+                    }
+                }
+                publish(result, pane.searchProgress?.entriesVisited?.toInt() ?: result.size)
+            } catch (e: CancellationException) {
+                if (pane.searchGeneration == generation) pane.searchCancelled = true
+            } catch (e: Exception) {
+                if (pane.searchGeneration == generation) {
+                    pane.searchError = e.message ?: "最近文件查询失败"
+                    Ops.startFailureOnly("查询最近文件") { throw e }
+                }
+            } finally {
+                if (pane.searchGeneration == generation) {
+                    pane.searchLoading = false
+                    searchJobs.remove(pane.index)
+                }
+            }
+        }
+    }
+
     fun syncOther() {
-        if (active.recentView) { showRecent(other); return }
+        if (active.recentView) { other.recentOpened = active.recentOpened; showRecent(other); return }
         open(other, active.path, active.source)
     }
 
@@ -561,6 +655,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         swap({ a.listState }, { a.listState = it }, { b.listState }, { b.listState = it })
         swap({ a.searchListState }, { a.searchListState = it }, { b.searchListState }, { b.searchListState = it })
         swap({ a.recentView }, { a.recentView = it }, { b.recentView }, { b.recentView = it })
+        swap({ a.recentOpened }, { a.recentOpened = it }, { b.recentOpened }, { b.recentOpened = it })
+        swap({ a.recentModifiedList }, { a.recentModifiedList = it }, { b.recentModifiedList }, { b.recentModifiedList = it })
+        swap({ a.recentOpenedList }, { a.recentOpenedList = it }, { b.recentOpenedList }, { b.recentOpenedList = it })
         swap({ a.selected }, { a.selected = it }, { b.selected }, { b.selected = it })
 
         swap({ a.searchMode }, { a.searchMode = it }, { b.searchMode }, { b.searchMode = it })

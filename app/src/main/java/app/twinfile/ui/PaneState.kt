@@ -19,12 +19,14 @@ import app.twinfile.fs.sortedBy
 data class Loc(val source: String, val path: String)
 
 /** Everything one pane shows; all fields are Compose state. */
+enum class PaneMode { DIRECTORY, SEARCH, RECENT }
+
 class PaneState(val index: Int, source: FileSource, private val showHidden: () -> Boolean) {
     internal var archiveReturn: ArchiveReturn? = null
     var recentView by mutableStateOf(false)
     var recentOpened by mutableStateOf(false)
-    val recentModifiedList = LazyListState()
-    val recentOpenedList = LazyListState()
+    var recentModifiedList = LazyListState()
+    var recentOpenedList = LazyListState()
     var source by mutableStateOf(source)
     var path by mutableStateOf("")
     var raw by mutableStateOf<List<FEntry>>(emptyList())
@@ -36,6 +38,7 @@ class PaneState(val index: Int, source: FileSource, private val showHidden: () -
     // Global search is kept separate from [raw] and [filter], which belong to the
     // current-directory listing/filter UI. Each pane owns its own search session.
     var searchMode by mutableStateOf(false)
+    val mode: PaneMode get() = if (recentView) PaneMode.RECENT else if (searchMode) PaneMode.SEARCH else PaneMode.DIRECTORY
     var searchQuery by mutableStateOf("")
     /** Client-side filter for the current transient search result list. */
     var searchFilter by mutableStateOf("")
@@ -54,6 +57,10 @@ class PaneState(val index: Int, source: FileSource, private val showHidden: () -
             .filter { hit -> query.isEmpty() || hit.entry.name.contains(query, ignoreCase = true) }
             .toList()
             .let { filtered ->
+                if (recentView && searchSort.by == app.twinfile.fs.SortBy.DATE) {
+                    val ordered = filtered.sortedByDescending { it.recentTime ?: it.entry.mtime }
+                    return@let if (searchSort.reverse) ordered.reversed() else ordered
+                }
                 val orderedEntries = filtered.map { it.entry }.sortedBy(searchSort)
                 val hitByEntry = java.util.IdentityHashMap<FEntry, SearchHit>(filtered.size)
                 filtered.forEach { hitByEntry[it.entry] = it }

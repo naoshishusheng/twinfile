@@ -259,6 +259,8 @@ private fun SearchPaneContent(
                     Box(Modifier.fillMaxWidth().padding(20.dp), contentAlignment = Alignment.Center) {
                         Text(
                             when {
+                                pane.recentView && pane.searchError != null -> "最近文件查询未能完成"
+                                pane.recentView -> "暂无匹配的最近文件"
                                 pane.searchError != null -> "搜索未能完成"
                                 pane.searchSummary != null || pane.searchCancelled -> "没有找到匹配的文件或文件夹"
                                 else -> "没有搜索结果"
@@ -301,7 +303,7 @@ private fun SearchResultRow(
                 color = if (hit.hidden) twin.muted else MaterialTheme.colorScheme.onSurface,
             )
             Text(
-                hit.source.displayPath(hit.parentPath), fontSize = 11.sp, lineHeight = 14.sp,
+                (hit.recentTime?.let { Format.time(it) + " · " } ?: "") + hit.source.displayPath(hit.parentPath), fontSize = 11.sp, lineHeight = 14.sp,
                 color = twin.muted, maxLines = 2, overflow = TextOverflow.Ellipsis,
             )
         }
@@ -330,6 +332,7 @@ private fun PaneHeader(label: String, pane: PaneState, focused: Boolean) {
             modifier = Modifier.weight(1f),
         )
         when {
+            pane.recentView -> Text(if (pane.searchFilter.isNotBlank()) "最近文件筛选" else "最近文件", fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
             pane.searchMode && pane.searchFilter.isNotBlank() -> Text("搜索筛选", fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
             pane.searchMode -> Text("搜索", fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
             pane.filter.isNotBlank() -> Text("筛选", fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
@@ -400,7 +403,7 @@ private fun FileRow(
     Row(
         Modifier
             .fillMaxWidth()
-            .background(if (selected) twin.selection else (if (isHighlighted) twin.success else twin.paneBorder).copy(alpha = 0.22f * glow.value))
+            .background(if (selected) twin.selection else twin.paneBorder.copy(alpha = 0.22f * glow.value))
             .graphicsLayer { translationX = shift }
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(horizontal = 8.dp, vertical = if (compact) 4.dp else 7.dp),
@@ -439,7 +442,12 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.swipeSel
     set: (String, Boolean) -> Unit,
 ) {
     fun keyAt(y: Float): Pair<Int, String>? {
-        val item = list.layoutInfo.visibleItemsInfo.firstOrNull { y >= it.offset && y < it.offset + it.size } ?: return null
+        val layout = list.layoutInfo
+        val contentY = y + layout.viewportStartOffset
+        val hits = layout.visibleItemsInfo.filter { contentY >= it.offset && contentY < it.offset + it.size }
+        // A pinned parent can overlap a scrolling row; never select through it.
+        if (hits.any { (it.key as? String)?.startsWith("\u0000") == true }) return null
+        val item = hits.firstOrNull() ?: return null
         val key = when (val raw = item.key) {
             is String -> raw
             is Int -> raw.toString()
@@ -462,6 +470,7 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.swipeSel
                 val ev = awaitPointerEvent(PointerEventPass.Initial)
                 val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
                 if (!ch.pressed) break
+                if (!dragging && !painting && ch.isConsumed) break
                 if (!painting) {
                     val d = ch.positionChange()
                     dx += d.x
