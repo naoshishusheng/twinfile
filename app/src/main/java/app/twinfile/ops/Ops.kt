@@ -52,10 +52,22 @@ class OpJob(val title: String, val failureOnly: Boolean = false) {
     }
 }
 
+/** Non-blocking advisory, independent of transfer jobs and foreground services. */
+class OpWarning(val title: String, val message: String)
+
 /** Runs file operations off the UI thread and keeps a foreground service alive meanwhile. */
 object Ops {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     val jobs = mutableStateListOf<OpJob>()
+    val warnings = mutableStateListOf<OpWarning>()
+
+    /** Call on the UI thread after a successful operation. */
+    fun warn(title: String, message: String) {
+        warnings += OpWarning(title, message)
+    }
+
+    fun dismiss(warning: OpWarning) { warnings -= warning }
+
     private lateinit var app: Context
 
     fun init(context: Context) {

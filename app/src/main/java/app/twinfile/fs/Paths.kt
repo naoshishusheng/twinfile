@@ -33,6 +33,16 @@ object Paths {
         return if (i <= 0 || i == name.length - 1) "" else name.substring(i + 1).lowercase()
     }
 
+    /** Advisory only: never use this to reject a filesystem operation. */
+    fun windowsNameRisk(name: String): Boolean {
+        val forbidden = "\\/:*?\"<>|"
+        if (name.any { it in forbidden || it.code < 32 }) return true
+        if (name.endsWith('.') || name.endsWith(' ')) return true
+        val stem = name.substringBefore('.').trimEnd(' ').uppercase(java.util.Locale.ROOT)
+        return stem in setOf("CON", "PRN", "AUX", "NUL") ||
+            Regex("(?:COM|LPT)[1-9¹²³]").matches(stem)
+    }
+
     /** "a.txt" -> "a (1).txt", "a (1).txt" -> "a (2).txt"; folders get the suffix at the end. */
     fun numbered(name: String, n: Int, isDir: Boolean): String {
         val dot = if (isDir) -1 else name.lastIndexOf('.')

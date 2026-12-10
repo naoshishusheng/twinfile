@@ -82,6 +82,9 @@ import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
+import androidx.compose.material.icons.filled.Warning
+import app.twinfile.ops.OpWarning
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -463,10 +466,29 @@ private fun BookmarkEditor(vm: MainViewModel, b: Bookmark, close: () -> Unit) {
 fun OpsPanel(searchPanes: List<PaneState> = emptyList(), onCancelSearch: (PaneState) -> Unit = {}) {
     val runningSearches = searchPanes.filter { it.searchMode && it.searchLoading }
     val visibleJobs = Ops.jobs.filter { !it.failureOnly || it.state == OpJob.State.FAILED }
-    if (visibleJobs.isEmpty() && runningSearches.isEmpty()) return
+    if (visibleJobs.isEmpty() && runningSearches.isEmpty() && Ops.warnings.isEmpty()) return
     Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         visibleJobs.forEach { JobCard(it) }
+        Ops.warnings.forEach { warning -> key(warning) { WarningCard(warning) } }
         runningSearches.forEach { SearchJobCard(it, onCancelSearch) }
+    }
+}
+
+@Composable
+private fun WarningCard(warning: OpWarning) {
+    val color = LocalTwin.current.warning
+    Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.secondaryContainer) {
+        Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Filled.Warning, null, Modifier.size(20.dp), tint = color)
+            Column(Modifier.weight(1f).padding(start = 8.dp)) {
+                Text(warning.title, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = color)
+                Text(warning.message, fontSize = 12.sp, color = color)
+            }
+            IconButton({ Ops.dismiss(warning) }, Modifier.size(36.dp)) {
+                Icon(Icons.Filled.Close, "关闭", Modifier.size(18.dp))
+            }
+        }
     }
 }
 

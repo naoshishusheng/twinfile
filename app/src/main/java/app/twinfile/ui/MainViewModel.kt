@@ -941,6 +941,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun warnWindowsName(name: String) {
+        if (Paths.windowsNameRisk(name)) {
+            Ops.warn("文件名兼容性警告", "名称「$name」不符合 Windows 文件命名规范，跨平台使用时可能出现问题。")
+        }
+    }
+
     fun create(
         pane: PaneState,
         name: String,
@@ -975,12 +981,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 return@io
             }
-            val created = pane.source.stat(path)
+            val created = try { pane.source.stat(path) } catch (e: Exception) {
+                FileLog.w("新建成功后读取属性失败", e)
+                null
+            }
             withContext(Dispatchers.Main) {
                 refreshShowing(pane.source, pane.path)
                 val entryName = created?.pathName ?: n
                 applyHighlight(pane, setOf(entryName))
                 onSuccess()
+                warnWindowsName(created?.name ?: n)
             }
         }
     }
@@ -1030,11 +1040,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 return@io
             }
+            val actualName = try { pane.source.stat(renamed)?.name ?: n } catch (e: Exception) {
+                FileLog.w("重命名成功后读取属性失败", e)
+                n
+            }
             withContext(Dispatchers.Main) {
                 refreshShowing(pane.source, pane.path)
                 val entryName = Paths.name(renamed)
                 applyHighlight(pane, setOf(entryName))
                 onSuccess()
+                warnWindowsName(actualName)
             }
         }
     }
