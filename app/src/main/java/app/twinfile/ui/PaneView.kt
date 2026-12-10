@@ -365,7 +365,7 @@ private fun FileRow(
 ) {
     val twin = LocalTwin.current
     // 用来驱动高亮刷新，必须保留
-    val dummyTick = pane.highlightTick
+    val highlightTick = pane.highlightTick
     val isHighlighted = e.pathName in pane.highlightSet
 
     // Follows the finger while a sideways drag is about to start selection, then springs back.
@@ -376,8 +376,15 @@ private fun FileRow(
         label = "swipe",
     )
     // A located entry glows once and fades back.
-    val glow = remember { Animatable(0f) }
-    if (pane.flash == e.pathName) LaunchedEffect(pane.flashTick) {
+    val glow = remember(e.pathName) { Animatable(0f) }
+    LaunchedEffect(highlightTick, isHighlighted) {
+        if (isHighlighted) {
+            glow.snapTo(1f)
+            kotlinx.coroutines.delay(500)
+            glow.animateTo(0f, tween(1200))
+        } else glow.snapTo(0f)
+    }
+    if (!isHighlighted && pane.flash == e.pathName) LaunchedEffect(pane.flashTick) {
         glow.snapTo(1f)
         kotlinx.coroutines.delay(500)
         glow.animateTo(0f, tween(1200))
@@ -393,7 +400,7 @@ private fun FileRow(
     Row(
         Modifier
             .fillMaxWidth()
-            .background(if (selected) twin.selection else twin.paneBorder.copy(alpha = 0.22f * glow.value))
+            .background(if (selected) twin.selection else (if (isHighlighted) twin.success else twin.paneBorder).copy(alpha = 0.22f * glow.value))
             .graphicsLayer { translationX = shift }
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(horizontal = 8.dp, vertical = if (compact) 4.dp else 7.dp),

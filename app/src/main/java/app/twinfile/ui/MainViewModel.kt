@@ -691,7 +691,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 focus = pane.index
                 pane.reveal = Paths.name(path)
                 open(pane, Paths.parent(path) ?: "/", app.local, afterLoad = { then?.invoke(pane, entry) })
-                pane.flash = entry.pathName; pane.flashTick++
+                applyHighlight(pane, setOf(entry.pathName))
                 locateTick++
             }
         }
@@ -1213,8 +1213,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             pane.reveal = Paths.name(path)
             open(pane, Paths.parent(path) ?: "/", src)
             // Light it up instead of selecting, so a tap still opens it.
-            pane.flash = Paths.name(path)
-            pane.flashTick++
+            applyHighlight(pane, setOf(Paths.name(path)))
         }
     }
 

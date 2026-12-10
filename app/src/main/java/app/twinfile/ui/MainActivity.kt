@@ -248,14 +248,10 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     fun PageSafeWrap(content: @Composable () -> Unit) {
-        val config = LocalConfiguration.current
-        val isLandscape = config.orientation == Configuration.ORIENTATION_LANDSCAPE
         Column(
-            Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding()
-                .then(if (isLandscape) Modifier.windowInsetsPadding(WindowInsets.safeDrawing) else Modifier)
+            Modifier.fillMaxSize()
+                .background(MaterialTheme.colorScheme.background)
+                .windowInsetsPadding(WindowInsets.safeDrawing)
         ) {
             content()
         }
