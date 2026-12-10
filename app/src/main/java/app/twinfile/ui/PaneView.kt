@@ -158,7 +158,7 @@ fun PaneView(
                 pane.loading && rows.isEmpty() -> CircularProgressIndicator(Modifier.align(Alignment.Center).padding(24.dp))
                 pane.error != null -> Text(
                     pane.error!!, Modifier.align(Alignment.Center).padding(16.dp),
-                    color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center, fontSize = 13.sp,
+                    color = LocalTwin.current.error, textAlign = TextAlign.Center, fontSize = 13.sp,
                 )
                 rows.isEmpty() && !pane.loading -> Text(
                     if (pane.filter.isNotBlank()) "没有匹配「${pane.filter}」的文件" else "空文件夹",
@@ -385,7 +385,7 @@ private fun FileRow(
     }
 
     val textColor = when {
-        isHighlighted -> androidx.compose.ui.graphics.Color(0xFF22AA22)
+        isHighlighted -> twin.success
         e.hidden -> twin.muted
         else -> MaterialTheme.colorScheme.onSurface
     }

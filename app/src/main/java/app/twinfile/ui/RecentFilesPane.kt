@@ -134,7 +134,7 @@ fun RecentFilesPane(vm: MainViewModel, pane: PaneState, openFile: (PaneState, FE
             else "按系统收录或修改时间排序 · 最近 ${RecentFiles.LIMIT} 项中的 ${visible.size} 项",
             Modifier.padding(horizontal = 8.dp, vertical = 6.dp), color = LocalTwin.current.muted, fontSize = 12.sp)
         if (scanning) LinearProgressIndicator(Modifier.fillMaxWidth())
-        note?.let { Text(it, Modifier.padding(horizontal = 8.dp), fontSize = 12.sp, color = MaterialTheme.colorScheme.error) }
+        note?.let { Text(it, Modifier.padding(horizontal = 8.dp), fontSize = 12.sp, color = LocalTwin.current.error) }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             LazyColumn(state = if (pane.recentOpened) openedList else modifiedList, modifier = Modifier.fillMaxSize()) {
                 items(visible, key = { it.path }) { item ->

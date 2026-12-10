@@ -109,7 +109,7 @@ fun InputDialog(
                 if (message != null) {
                     Text(
                         message,
-                        color = MaterialTheme.colorScheme.error,
+                        color = LocalTwin.current.error,
                         fontSize = 12.sp,
                         modifier = Modifier.padding(start = 4.dp, top = 6.dp),
                     )
@@ -190,11 +190,11 @@ fun DeleteDialog(count: Int, firstName: String, canTrash: Boolean, trashDefault:
                     Text("文件将移入云盘回收站，保留期限由云盘服务决定。", fontSize = 13.sp)
                 } else if (!toTrash) {
                     Spacer(Modifier.height(6.dp))
-                    Text("将永久删除，无法恢复", color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
+                    Text("将永久删除，无法恢复", color = LocalTwin.current.error, fontSize = 13.sp)
                 }
             }
         },
-        confirmButton = { TextButton({ onDelete(toTrash) }) { Text("删除", color = MaterialTheme.colorScheme.error) } },
+        confirmButton = { TextButton({ onDelete(toTrash) }) { Text("删除", color = LocalTwin.current.error) } },
         dismissButton = { TextButton(onDismiss) { Text("取消") } },
     )
 }
@@ -464,7 +464,7 @@ private fun HashBlock(source: FileSource, path: String, size: Long, copy: (Strin
     OutlinedTextField(compare, { compare = it }, singleLine = true, label = { Text("粘贴校验值比对") },
         modifier = Modifier.fillMaxWidth(), textStyle = MaterialTheme.typography.bodySmall)
     if (c.isNotEmpty() && listOf(r.md5, r.sha1, r.sha256, r.crc).none { it == c }) {
-        Text("✗ 不一致", color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
+        Text("✗ 不一致", color = LocalTwin.current.error, fontSize = 13.sp)
     }
     CheckRow("大写字母", upper) { upper = it }
 }
@@ -539,7 +539,7 @@ fun UpdateDialog(vm: MainViewModel, r: app.twinfile.update.Updater.Release) {
                     Box(Modifier.heightIn(max = 300.dp)) { MarkdownView(r.notes) }
                 }
                 vm.updateError?.let {
-                    Text(it, fontSize = 13.sp, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 10.dp))
+                    Text(it, fontSize = 13.sp, color = LocalTwin.current.error, modifier = Modifier.padding(top = 10.dp))
                 }
                 if (progress != null) {
                     Bar({ progress }, Modifier.fillMaxWidth().padding(top = 12.dp))

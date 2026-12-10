@@ -289,7 +289,7 @@ fun TextViewer(v: Viewer.Text, close: () -> Unit, openExternal: (() -> Unit)?, o
                 if (openExternal != null) IconButton(openExternal) { Icon(Icons.AutoMirrored.Filled.OpenInNew, "用其他应用打开") }
             }
         }
-        error?.let { Text(it, Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.error, fontSize = 13.sp) }
+        error?.let { Text(it, Modifier.padding(horizontal = 16.dp), color = LocalTwin.current.error, fontSize = 13.sp) }
         val e = editing
         when {
             e != null -> androidx.compose.foundation.text.BasicTextField(
@@ -316,7 +316,7 @@ fun TextViewer(v: Viewer.Text, close: () -> Unit, openExternal: (() -> Unit)?, o
                         }
                     }
                 }
-            }.onFailure { Text("无法查看文本：${it.message ?: "未知错误"}", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.error) }
+            }.onFailure { Text("无法查看文本：${it.message ?: "未知错误"}", Modifier.padding(16.dp), color = LocalTwin.current.error) }
         }
     }
 

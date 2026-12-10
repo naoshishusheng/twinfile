@@ -127,7 +127,7 @@ fun TrashScreen(vm: MainViewModel, back: () -> Unit) {
             text = { Text("原位置：${item.originalPath}") },
             confirmButton = { TextButton({ picked = null; act { vm.app.trash.restore(item) } }) { Text("恢复") } },
             dismissButton = {
-                TextButton({ picked = null; act { vm.app.trash.purge(item) } }) { Text("彻底删除", color = MaterialTheme.colorScheme.error) }
+                TextButton({ picked = null; act { vm.app.trash.purge(item) } }) { Text("彻底删除", color = LocalTwin.current.error) }
             },
         )
     }
@@ -138,7 +138,7 @@ fun TrashScreen(vm: MainViewModel, back: () -> Unit) {
             text = { Text("${items.size} 项将被永久删除。") },
             confirmButton = {
                 TextButton({ confirmEmpty = false; act { items.forEach { vm.app.trash.purge(it) } } }) {
-                    Text("清空", color = MaterialTheme.colorScheme.error)
+                    Text("清空", color = LocalTwin.current.error)
                 }
             },
             dismissButton = { TextButton({ confirmEmpty = false }) { Text("取消") } },

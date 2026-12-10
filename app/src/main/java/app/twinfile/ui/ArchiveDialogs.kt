@@ -41,7 +41,7 @@ fun ArchivePasswordDialog(request: ArchivePasswordRequest) {
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(request.name)
-                request.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                request.error?.let { Text(it, color = LocalTwin.current.error) }
                 ArchivePasswordField(password) { password = it }
             }
         },

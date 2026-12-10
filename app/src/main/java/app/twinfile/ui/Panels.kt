@@ -237,7 +237,7 @@ private fun QuickBookmarks(vm: MainViewModel, close: () -> Unit) {
                     androidx.compose.material3.OutlinedTextField(value, { value = it; error = null },
                         label = { Text("目录路径") }, singleLine = true, enabled = !saving,
                         isError = error != null, modifier = Modifier.fillMaxWidth())
-                    error?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp) }
+                    error?.let { Text(it, color = LocalTwin.current.error, fontSize = 12.sp) }
                 }
             }, dismissButton = {
                 androidx.compose.material3.TextButton({
@@ -456,7 +456,7 @@ private fun BookmarkEditor(vm: MainViewModel, b: Bookmark, close: () -> Unit) {
         },
         confirmButton = { TextButton(close) { Text("完成") } },
         dismissButton = {
-            TextButton({ vm.prefs.update { list.remove(b) }; close() }) { Text("删除", color = MaterialTheme.colorScheme.error) }
+            TextButton({ vm.prefs.update { list.remove(b) }; close() }) { Text("删除", color = LocalTwin.current.error) }
         },
     )
 }
@@ -547,7 +547,7 @@ private fun JobCard(job: OpJob) {
                         OpJob.State.FAILED -> "失败：${job.error}"
                     }
                     Text(status, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                        color = if (job.state == OpJob.State.FAILED) MaterialTheme.colorScheme.error else twin.muted)
+                        color = if (job.state == OpJob.State.FAILED) LocalTwin.current.error else twin.muted)
                 }
                 IconButton({ if (job.state == OpJob.State.RUNNING) job.cancel() else Ops.dismiss(job) }, Modifier.size(36.dp)) {
                     Icon(Icons.Filled.Close, if (job.state == OpJob.State.RUNNING) "取消" else "关闭", Modifier.size(18.dp))

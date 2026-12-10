@@ -158,7 +158,7 @@ fun PcScreen(vm: MainViewModel, back: () -> Unit, openIn: (PcInfo) -> Unit) {
                     Text(it, fontSize = 14.sp)
                 }
             }
-            error?.let { Text(it, Modifier.padding(16.dp), color = MaterialTheme.colorScheme.error, fontSize = 14.sp) }
+            error?.let { Text(it, Modifier.padding(16.dp), color = LocalTwin.current.error, fontSize = 14.sp) }
         }
     }
 
@@ -215,7 +215,7 @@ fun PcScreen(vm: MainViewModel, back: () -> Unit, openIn: (PcInfo) -> Unit) {
             text = { Text("地址：${pc.hosts.joinToString()}") },
             confirmButton = { TextButton({ menuFor = null; renaming = pc }) { Text("备注") } },
             dismissButton = {
-                TextButton({ menuFor = null; pcm.unpair(pc) }) { Text("取消配对", color = MaterialTheme.colorScheme.error) }
+                TextButton({ menuFor = null; pcm.unpair(pc) }) { Text("取消配对", color = LocalTwin.current.error) }
             },
         )
     }

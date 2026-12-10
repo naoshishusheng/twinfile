@@ -102,7 +102,7 @@ fun NetworkScreen(vm: MainViewModel, back: () -> Unit, openIn: (NetConfig) -> Un
             text = { Text("${c.type.label}  ${c.host}:${c.port}") },
             confirmButton = { TextButton({ menuFor = null; editing = c }) { Text("编辑") } },
             dismissButton = {
-                TextButton({ menuFor = null; net.remove(c) }) { Text("删除", color = MaterialTheme.colorScheme.error) }
+                TextButton({ menuFor = null; net.remove(c) }) { Text("删除", color = LocalTwin.current.error) }
             },
         )
     }
@@ -207,7 +207,7 @@ private fun NetEditor(vm: MainViewModel, initial: NetConfig?, close: () -> Unit)
                 Text("主机指纹：$hostKey", Modifier.padding(top = 8.dp), fontSize = 12.sp, color = LocalTwin.current.muted)
             }
             status?.let { Text(it, Modifier.padding(top = 12.dp), fontSize = 13.sp,
-                color = if (it.startsWith("连接失败")) MaterialTheme.colorScheme.error else LocalTwin.current.muted) }
+                color = if (it.startsWith("连接失败")) LocalTwin.current.error else LocalTwin.current.muted) }
             Row(Modifier.padding(vertical = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedButton({ test() }, enabled = !testing) { Text("测试连接") }
                 Button({
