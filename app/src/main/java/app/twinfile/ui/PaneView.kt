@@ -162,9 +162,9 @@ fun PaneView(
                     pane.error!!, Modifier.align(Alignment.Center).padding(16.dp),
                     color = LocalTwin.current.error, textAlign = TextAlign.Center, fontSize = 13.sp,
                 )
-                rows.isEmpty() && !pane.loading -> Text(
-                    if (pane.filter.isNotBlank()) "没有匹配「${pane.filter}」的文件" else "空文件夹",
-                    Modifier.align(Alignment.Center).padding(16.dp), color = twin.muted, fontSize = 13.sp,
+                rows.isEmpty() && !pane.loading -> PaneEmptyMessage(
+                    if (pane.filter.isNotBlank()) "没有匹配「${pane.filter}」的文件或文件夹" else "空文件夹",
+                    Modifier.align(Alignment.Center),
                 )
             }
         }
@@ -192,10 +192,10 @@ private fun SearchPaneContent(
     val touchSlop = LocalViewConfiguration.current.touchSlop
     val view = LocalView.current
     val enterPx = with(LocalDensity.current) { 56.dp.toPx() }
-    Column(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize()) {
         LazyColumn(
             state = listState,
-            modifier = Modifier.weight(1f).fillMaxWidth().pointerInput(pane) {
+            modifier = Modifier.fillMaxSize().pointerInput(pane) {
                 swipeSelect(
                     listState, touchSlop, enterPx,
                     selecting = { pane.searchSelected.isNotEmpty() },
@@ -255,25 +255,29 @@ private fun SearchPaneContent(
                         },
                     )
                 }
-            } else if (!pane.searchLoading) {
-                item(key = "\u0000search-empty") {
-                    Box(Modifier.fillMaxWidth().padding(20.dp), contentAlignment = Alignment.Center) {
-                        Text(
-                            when {
-                                pane.recentView && pane.searchError != null -> "最近文件查询未能完成"
-                                pane.recentView -> "暂无匹配的最近文件"
-                                pane.searchError != null -> "搜索未能完成"
-                                pane.searchSummary != null || pane.searchCancelled -> "没有找到匹配的文件或文件夹"
-                                else -> "没有搜索结果"
-                            },
-                            color = twin.muted, fontSize = 13.sp, textAlign = TextAlign.Center,
-                        )
-                    }
-                }
             }
             item(key = "\u0000search-end") { Spacer(Modifier.height(48.dp)) }
         }
+        if (pane.sortedSearchResults.isEmpty() && !pane.searchLoading) {
+            PaneEmptyMessage(
+                when {
+                    pane.recentView && pane.searchError != null -> "最近文件查询未能完成"
+                    pane.searchError != null -> "搜索未能完成"
+                    pane.searchFilter.isNotBlank() && pane.searchResults.isNotEmpty() -> "暂无匹配的文件或文件夹"
+                    pane.recentView -> "最近文件记录为空"
+                    pane.searchCancelled -> "搜索已中断，没有找到匹配的文件或文件夹"
+                    else -> "没有找到匹配的文件或文件夹"
+                },
+                Modifier.align(Alignment.Center),
+            )
+        }
     }
+}
+
+@Composable
+internal fun PaneEmptyMessage(message: String, modifier: Modifier = Modifier) {
+    Text(message, modifier.padding(16.dp), color = LocalTwin.current.muted,
+        fontSize = 13.sp, textAlign = TextAlign.Center)
 }
 
 @OptIn(ExperimentalFoundationApi::class)
