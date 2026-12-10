@@ -592,3 +592,62 @@ fun UpdateDialog(vm: MainViewModel, r: app.twinfile.update.Updater.Release) {
         },
     )
 }
+
+/** Shared search/filter input, with independent matching options. */
+@Composable
+fun SearchFilterInputDialog(
+    title: String,
+    initial: String,
+    hint: String,
+    onDismiss: () -> Unit,
+    search: Boolean = false,
+    initialDepth: Int = 2,
+    initialMatchCase: Boolean = false,
+    initialShallow: Boolean = false,
+    onSaveOptions: (Boolean, Boolean, Int) -> Unit = { _, _, _ -> },
+    onClear: (() -> Unit)? = null,
+    onSubmit: (String, Boolean, Int?) -> Unit,
+) {
+    var value by remember { mutableStateOf(TextFieldValue(initial, TextRange(0, initial.length))) }
+    var matchCase by remember { mutableStateOf(initialMatchCase) }
+    var shallow by remember { mutableStateOf(search && initialShallow) }
+    var depth by remember { mutableStateOf(initialDepth.toString()) }
+    val parsed = depth.toIntOrNull()?.takeIf { it > 0 }
+    val valid = (!search || value.text.isNotBlank()) && (!shallow || parsed != null)
+    val saveOptions = { onSaveOptions(matchCase, shallow, parsed ?: 2) }
+    val dismiss = { saveOptions(); onDismiss() }
+    val submit = { if (valid) { saveOptions(); onSubmit(value.text, matchCase, if (shallow) parsed else null) } }
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+    AlertDialog(
+        onDismissRequest = dismiss,
+        title = { Text(title) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                OutlinedTextField(value, { value = it }, singleLine = true,
+                    placeholder = { Text(hint) },
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { submit() }),
+                    modifier = Modifier.fillMaxWidth().focusRequester(focus))
+                Row(Modifier.fillMaxWidth().clickable { matchCase = !matchCase }, verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(matchCase, null, modifier = Modifier.padding(12.dp)); Text("匹配大小写")
+                }
+                if (search) {
+                    Row(Modifier.fillMaxWidth().clickable { shallow = !shallow }, verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(shallow, null, modifier = Modifier.padding(12.dp)); Text("浅层搜索")
+                    }
+                    if (shallow) {
+                        OutlinedTextField(depth, { depth = it }, singleLine = true,
+                            label = { Text("最大子目录层数") }, isError = parsed == null,
+                            keyboardOptions = KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number, imeAction = ImeAction.Done),
+                            keyboardActions = KeyboardActions(onDone = { submit() }),
+                            modifier = Modifier.fillMaxWidth())
+                        Text(if (parsed == null) "请输入有效正整数" else "仅搜索当前目录及其下方 $parsed 层子目录", fontSize = 12.sp)
+                    }
+                }
+            }
+        },
+        dismissButton = { onClear?.let { TextButton({ saveOptions(); it() }) { Text("清除") } } },
+        confirmButton = { Row { TextButton(dismiss) { Text("取消") }; TextButton(onClick = { submit() }, enabled = valid) { Text(if (search) "搜索" else "确定") } } },
+    )
+}

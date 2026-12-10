@@ -38,12 +38,16 @@ class PaneState(val index: Int, source: FileSource, private val showHidden: () -
     var error by mutableStateOf<String?>(null)
     var sort by mutableStateOf(SortSpec())
     var filter by mutableStateOf("")
+    var filterMatchCase by mutableStateOf(false)
 
     // Global search is kept separate from [raw] and [filter], which belong to the
     // current-directory listing/filter UI. Each pane owns its own search session.
     var searchMode by mutableStateOf(false)
     val mode: PaneMode get() = if (trashView) PaneMode.TRASH else if (recentView) PaneMode.RECENT else if (searchMode) PaneMode.SEARCH else PaneMode.DIRECTORY
     var searchQuery by mutableStateOf("")
+    var searchMatchCase by mutableStateOf(false)
+    var searchMaxDepth by mutableStateOf<Int?>(null)
+    var searchFilterMatchCase by mutableStateOf(false)
     /** Client-side filter for the current transient search result list. */
     var searchFilter by mutableStateOf("")
     /** Sorting for the transient search result list; never persisted as a folder sort. */
@@ -58,7 +62,7 @@ class PaneState(val index: Int, source: FileSource, private val showHidden: () -
         val query = searchFilter.trim()
         searchResults.asSequence()
             .filter { hit -> hiddenAllowed || !hit.hidden }
-            .filter { hit -> query.isEmpty() || hit.entry.name.contains(query, ignoreCase = true) }
+            .filter { hit -> query.isEmpty() || hit.entry.name.contains(query, ignoreCase = !searchFilterMatchCase) }
             .toList()
             .let { filtered ->
                 if (recentView && searchSort.by == app.twinfile.fs.SortBy.DATE) {
@@ -118,7 +122,7 @@ class PaneState(val index: Int, source: FileSource, private val showHidden: () -
         val f = filter.trim()
         raw.asSequence()
             .filter { hidden || !it.hidden }
-            .filter { f.isEmpty() || it.name.contains(f, ignoreCase = true) }
+            .filter { f.isEmpty() || it.name.contains(f, ignoreCase = !filterMatchCase) }
             .toList()
             .sortedBy(sort)
     }
@@ -135,6 +139,10 @@ internal class ArchiveReturn(val archiveId: String, pane: PaneState) {
     val raw = pane.raw
     val sort = pane.sort
     val filter = pane.filter
+    val filterMatchCase = pane.filterMatchCase
+    val searchFilterMatchCase = pane.searchFilterMatchCase
+    val searchMatchCase = pane.searchMatchCase
+    val searchMaxDepth = pane.searchMaxDepth
     val listState = pane.listState
     val recentView = pane.recentView
     val selected = pane.selected
@@ -156,7 +164,7 @@ internal class ArchiveReturn(val archiveId: String, pane: PaneState) {
     fun restore(pane: PaneState) {
         pane.archiveReturn = previous
         pane.source = source; pane.path = path; pane.raw = raw; pane.sort = sort
-        pane.filter = filter; pane.listState = listState; pane.recentView = recentView
+        pane.filter = filter; pane.filterMatchCase = filterMatchCase; pane.searchFilterMatchCase = searchFilterMatchCase; pane.searchMatchCase = searchMatchCase; pane.searchMaxDepth = searchMaxDepth; pane.listState = listState; pane.recentView = recentView
         pane.selected = selected; pane.loading = false; pane.error = null
         pane.searchMode = searchMode; pane.searchQuery = searchQuery; pane.searchFilter = searchFilter
         pane.searchSort = searchSort; pane.searchResults.clear(); pane.searchResults.addAll(hits)

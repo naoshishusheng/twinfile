@@ -169,7 +169,7 @@ private fun MainScreenContent(vm: MainViewModel, navigate: (Screen) -> Unit, ope
     BackHandler(!drawer.isOpen && active.searchMode && active.selecting && vm.viewer == null) { vm.clearSelection(active) }
     BackHandler(!drawer.isOpen && active.searchMode && vm.viewer == null && !active.selecting) { vm.up(active) }
     BackHandler(!drawer.isOpen && !active.searchMode && active.selecting && vm.viewer == null) { vm.clearSelection(active) }
-    BackHandler(!drawer.isOpen && !active.searchMode && !active.selecting && active.filter.isNotEmpty() && vm.viewer == null) { active.filter = "" }
+    BackHandler(!drawer.isOpen && !active.searchMode && !active.selecting && active.filter.isNotEmpty() && vm.viewer == null) { active.filter = ""; active.filterMatchCase = false }
     BackHandler(!drawer.isOpen && !active.searchMode && !active.recentView && !active.selecting && active.filter.isEmpty() && vm.canGoUp(active) && vm.viewer == null) { vm.up(active) }
 
     BackHandler(!drawer.isOpen && !active.searchMode && active.recentView && vm.viewer == null) { vm.closeSearch(active) }
@@ -319,29 +319,39 @@ fun DialogHost(vm: MainViewModel, d: Dlg, close: () -> Unit, show: (Dlg) -> Unit
                 vm.jump(d.pane, path)
             }),
         )
-        is Dlg.Search -> InputDialog(
-            "搜索文件名", d.pane.searchQuery,
-            hint = "输入关键词",
-            onDismiss = close,
-            buttons = listOf("搜索" to { keyword: String ->
-                d.pane.searchQuery = keyword
-                vm.startSearch(d.pane, keyword)
-                close()
-            }),
-        )
-        is Dlg.Filter -> InputDialog(
-            if (d.pane.trashView) "筛选回收站" else if (d.pane.recentView) "筛选最近文件" else if (d.pane.searchMode) "筛选此次搜索" else "过滤当前文件夹",
-            if (d.pane.searchMode) d.pane.searchFilter else d.pane.filter,
-            hint = "文件名包含…", onDismiss = close,
-            leftButton = "清除" to { _: String ->
-                if (d.pane.searchMode) d.pane.searchFilter = "" else d.pane.filter = ""
+        is Dlg.Search -> SearchFilterInputDialog(
+            "搜索文件名", d.pane.searchQuery, "输入关键词", close,
+            search = true, initialDepth = vm.prefs.lastSearchDepth,
+            initialMatchCase = vm.prefs.lastSearchMatchCase,
+            initialShallow = vm.prefs.lastShallowSearch,
+            onSaveOptions = { matchCase, shallow, depth ->
+                vm.prefs.update { lastSearchMatchCase = matchCase; lastShallowSearch = shallow; lastSearchDepth = depth }
+            },
+            onSubmit = { keyword, matchCase, depth ->
+                d.pane.searchFilter = ""; d.pane.searchFilterMatchCase = false
+                vm.startSearch(d.pane, keyword, depth, matchCase)
                 close()
             },
-            buttons = listOf("确定" to { f: String ->
-                if (d.pane.searchMode) d.pane.searchFilter = f.trim() else d.pane.filter = f.trim()
+        )
+        is Dlg.Filter -> SearchFilterInputDialog(
+            if (d.pane.trashView) "筛选回收站" else if (d.pane.recentView) "筛选最近文件" else if (d.pane.searchMode) "筛选此次搜索" else "过滤当前文件夹",
+            if (d.pane.searchMode) d.pane.searchFilter else d.pane.filter,
+            "文件名包含…", close,
+            initialMatchCase = if (d.pane.searchMode && d.pane.searchFilter.isNotBlank()) d.pane.searchFilterMatchCase
+                else if (!d.pane.searchMode && d.pane.filter.isNotBlank()) d.pane.filterMatchCase
+                else vm.prefs.lastFilterMatchCase,
+            onSaveOptions = { matchCase, _, _ -> vm.prefs.update { lastFilterMatchCase = matchCase } },
+            onClear = {
+                if (d.pane.searchMode) { d.pane.searchFilter = ""; d.pane.searchFilterMatchCase = false }
+                else { d.pane.filter = ""; d.pane.filterMatchCase = false }
+                close()
+            },
+            onSubmit = { f, matchCase, _ ->
+                if (d.pane.searchMode) { d.pane.searchFilter = f.trim(); d.pane.searchFilterMatchCase = f.isNotBlank() && matchCase }
+                else { d.pane.filter = f.trim(); d.pane.filterMatchCase = f.isNotBlank() && matchCase }
                 if (d.pane.trashView) vm.clearSelection(d.pane)
                 close()
-            }),
+            },
         )
         is Dlg.Keyword -> InputDialog(
             "按关键词选择", hint = "文件名包含…", onDismiss = close,
@@ -554,9 +564,9 @@ private fun TopBar(vm: MainViewModel, onMenu: () -> Unit, show: (Dlg) -> Unit, n
                             if (summary.directoriesSkipped > 0) " · 跳过 ${summary.directoriesSkipped} 个目录" else ""
                         else -> "搜索结果 · ${pane.searchResults.size} 项"
                     }
-                    if (pane.trashView) {
+                    if (pane.trashView || (!pane.recentView && pane.searchMaxDepth != null)) {
                         Text(
-                            status,
+                            status + (if (!pane.trashView && !pane.recentView) pane.searchMaxDepth?.let { " · 浅层搜索（$it 层）" }.orEmpty() else ""),
                             Modifier.fillMaxWidth().padding(start = 6.dp).horizontalScroll(detailsScrollState),
                             fontSize = 12.sp,
                             color = twin.muted,

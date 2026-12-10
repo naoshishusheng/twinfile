@@ -194,7 +194,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** Starts a name search below the pane's current directory. The user explicitly submits it. */
-    fun startSearch(pane: PaneState, keyword: String = pane.searchQuery) {
+    fun startSearch(pane: PaneState, keyword: String = pane.searchQuery, maxDepth: Int? = pane.searchMaxDepth, matchCase: Boolean = pane.searchMatchCase) {
         val query = keyword.trim()
         if (query.isEmpty()) return say("请输入搜索关键词")
         if (pane.recentView || pane.trashView) return say("请先打开一个文件夹")
@@ -208,6 +208,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         pane.searchSelected = emptySet()
         pane.searchSort = pane.sort
         pane.searchQuery = query
+        pane.searchMaxDepth = maxDepth
+        pane.searchMatchCase = matchCase
         pane.searchRootSource = source
         pane.searchRootPath = rootPath
         pane.searchResults.clear()
@@ -231,6 +233,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         rootPath = rootPath,
                         keyword = query,
                         includeHidden = includeHidden,
+                        maxDepth = maxDepth,
+                        matchCase = matchCase,
                         onResult = { hit ->
                             withContext(Dispatchers.Main.immediate) {
                                 if (pane.searchGeneration == generation) pane.searchResults.add(hit)
@@ -286,7 +290,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         clearSelection(pane)
         pane.trashView = true
         pane.searchMode = true
-        pane.searchFilter = ""
+        pane.searchFilter = ""; pane.searchFilterMatchCase = false
         pane.trashSort = TrashSort.DELETED
         pane.trashReverse = false
         pane.trashList = LazyListState()
@@ -297,6 +301,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         pane.trashView = false
         stopSearchJob(pane)
         pane.searchMode = false
+        pane.searchMaxDepth = null
+        pane.searchMatchCase = false
+        pane.searchFilter = ""
+        pane.searchFilterMatchCase = false
         pane.recentView = false
         pane.searchSelected = emptySet()
         // Keep the last keyword so the next search dialog can reuse it.
@@ -340,7 +348,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         pane.source = source
         pane.path = path
         pane.selected = emptySet()
-        if (!sameFolder) { pane.filter = ""; pane.raw = emptyList(); pane.error = null }
+        if (!sameFolder) { pane.filter = ""; pane.filterMatchCase = false; pane.raw = emptyList(); pane.error = null }
         pane.sort = sortFor(pane)
         load(pane, keepScroll = sameFolder, afterLoad = afterLoad)
     }
@@ -488,10 +496,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun up(pane: PaneState) {
         if (pane.searchMode) {
-            if (pane.searchFilter.isNotEmpty()) pane.searchFilter = "" else closeSearch(pane)
+            if (pane.searchFilter.isNotEmpty()) { pane.searchFilter = ""; pane.searchFilterMatchCase = false } else closeSearch(pane)
             return
         }
-        if (pane.filter.isNotEmpty()) { pane.filter = ""; return }
+        if (pane.filter.isNotEmpty()) { pane.filter = ""; pane.filterMatchCase = false; return }
         if (pane.path == "/" && restoreArchiveReturn(pane)) return
         val container = pane.source.container
         if (pane.path == "/" && container != null) {
@@ -547,7 +555,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         pane.recentView = true
         pane.recentOpened = opened
         pane.searchMode = true
-        pane.searchFilter = ""
+        pane.searchFilter = ""; pane.searchFilterMatchCase = false
         pane.searchSort = SortSpec(SortBy.DATE)
         startRecent(pane)
         if (!prefs.recentHintShown) {
@@ -559,7 +567,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun switchRecent(pane: PaneState, opened: Boolean) {
         if (!pane.recentView || pane.recentOpened == opened) return
         pane.recentOpened = opened
-        pane.searchFilter = ""
+        pane.searchFilter = ""; pane.searchFilterMatchCase = false
         startRecent(pane)
     }
 
@@ -680,6 +688,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         swap({ a.selected }, { a.selected = it }, { b.selected }, { b.selected = it })
 
         swap({ a.searchMode }, { a.searchMode = it }, { b.searchMode }, { b.searchMode = it })
+        swap({ a.filterMatchCase }, { a.filterMatchCase = it }, { b.filterMatchCase }, { b.filterMatchCase = it })
+        swap({ a.searchFilterMatchCase }, { a.searchFilterMatchCase = it }, { b.searchFilterMatchCase }, { b.searchFilterMatchCase = it })
+        swap({ a.searchMatchCase }, { a.searchMatchCase = it }, { b.searchMatchCase }, { b.searchMatchCase = it })
+        swap({ a.searchMaxDepth }, { a.searchMaxDepth = it }, { b.searchMaxDepth }, { b.searchMaxDepth = it })
         swap({ a.searchQuery }, { a.searchQuery = it }, { b.searchQuery }, { b.searchQuery = it })
         swap({ a.searchFilter }, { a.searchFilter = it }, { b.searchFilter }, { b.searchFilter = it })
         swap({ a.searchSort }, { a.searchSort = it }, { b.searchSort }, { b.searchSort = it })

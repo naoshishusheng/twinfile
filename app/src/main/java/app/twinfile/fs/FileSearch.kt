@@ -52,6 +52,8 @@ object FileSearch {
         includeHidden: Boolean,
         onResult: suspend (SearchHit) -> Unit,
         onProgress: suspend (SearchProgress) -> Unit = {},
+        maxDepth: Int? = null,
+        matchCase: Boolean = false,
     ): SearchSummary {
         val query = keyword.trim()
         require(query.isNotEmpty()) { "搜索关键词不能为空" }
@@ -59,9 +61,10 @@ object FileSearch {
         // The caller passes the pane's already-resolved source path. Do not resolve it again:
         // ID-backed sources (for example cloud drives) would otherwise make an extra request.
         val root = rootPath
-        val pending = ArrayDeque<Pair<String, Boolean>>()
+        require(maxDepth == null || maxDepth > 0)
+        val pending = ArrayDeque<Triple<String, Boolean, Int>>()
         val visited = HashSet<String>()
-        pending.addLast(root to false)
+        pending.addLast(Triple(root, false, 0))
 
         var directoriesVisited = 0
         var entriesVisited = 0L
@@ -70,7 +73,7 @@ object FileSearch {
 
         while (pending.isNotEmpty()) {
             currentCoroutineContext().ensureActive()
-            val (dir, hiddenAncestor) = pending.removeFirst()
+            val (dir, hiddenAncestor, depth) = pending.removeFirst()
             // Use the source's path identity. This also prevents accidental loops if a source
             // exposes the same directory through more than one traversal route.
             if (!visited.add(dir)) continue
@@ -97,14 +100,14 @@ object FileSearch {
                 // hidden visibility against the already collected result snapshot.
                 val hidden = hiddenAncestor || entry.hidden
                 if (includeHidden || !hidden) {
-                    if (entry.name.contains(query, ignoreCase = true)) {
+                    if (entry.name.contains(query, ignoreCase = !matchCase)) {
                         onResult(SearchHit(source, dir, entry, hiddenAncestor))
                         matchesFound++
                     }
 
                     // Never follow links: a link may point to an ancestor and create a cycle.
-                    if (entry.isDir && !entry.isLink) {
-                        pending.addLast(Paths.join(dir, entry.pathName) to hidden)
+                    if (entry.isDir && !entry.isLink && (maxDepth == null || depth < maxDepth)) {
+                        pending.addLast(Triple(Paths.join(dir, entry.pathName), hidden, depth + 1))
                     }
                 }
             }

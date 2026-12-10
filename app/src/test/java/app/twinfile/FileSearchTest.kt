@@ -69,4 +69,17 @@ class FileSearchTest {
         assertEquals(2, summary.directoriesVisited)
         assertEquals(1, hits.size)
     }
+    @Test fun shallowSearchAndCaseMatching() = runBlocking {
+        val root = tmp.newFolder("root")
+        File(root, "a/b").mkdirs()
+        File(root, "Needle.txt").writeText("x")
+        File(root, "a/Needle.txt").writeText("x")
+        File(root, "a/needle.txt").writeText("x")
+        File(root, "a/b/Needle.txt").writeText("x")
+        val hits = mutableListOf<String>()
+        val summary = FileSearch.search(source(), root.path, "Needle", true,
+            onResult = { hits += it.path }, maxDepth = 1, matchCase = true)
+        assertEquals(2, summary.directoriesVisited)
+        assertEquals(listOf(File(root, "Needle.txt").path, File(root, "a/Needle.txt").path), hits)
+    }
 }

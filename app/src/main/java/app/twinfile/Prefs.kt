@@ -29,6 +29,10 @@ class Prefs(dir: File) {
     var animateNav by mutableStateOf(true)
     var restoreScroll by mutableStateOf(true)
     var stickyParent by mutableStateOf(true)
+    var lastSearchDepth by mutableStateOf(2)
+    var lastSearchMatchCase by mutableStateOf(false)
+    var lastFilterMatchCase by mutableStateOf(false)
+    var lastShallowSearch by mutableStateOf(false)
     var recordOpened by mutableStateOf(true)
     var recentHintShown by mutableStateOf(false)
     /** Bookmarks section in the drawer expanded. */
@@ -65,6 +69,10 @@ class Prefs(dir: File) {
         animateNav = j.optBoolean("animateNav", true)
         restoreScroll = j.optBoolean("restoreScroll", true)
         stickyParent = j.optBoolean("stickyParent", true)
+        lastSearchDepth = j.optInt("lastSearchDepth", 2).takeIf { it > 0 } ?: 2
+        lastSearchMatchCase = j.optBoolean("lastSearchMatchCase", false)
+        lastFilterMatchCase = j.optBoolean("lastFilterMatchCase", false)
+        lastShallowSearch = j.optBoolean("lastShallowSearch", false)
         recordOpened = j.optBoolean("recordOpened", true)
         recentHintShown = j.optBoolean("recentHintShown", false)
         drawerBookmarks = j.optBoolean("drawerBookmarks", true)
@@ -102,7 +110,7 @@ class Prefs(dir: File) {
     private fun snapshot(): JSONObject {
         return JSONObject()
             .put("dualPane", dualPane).put("palette", palette).put("darkMode", darkMode).put("showHidden", showHidden).put("compact", compact).put("animateNav", animateNav)
-            .put("restoreScroll", restoreScroll).put("stickyParent", stickyParent).put("recordOpened", recordOpened).put("recentHintShown", recentHintShown)
+            .put("restoreScroll", restoreScroll).put("stickyParent", stickyParent).put("lastSearchDepth", lastSearchDepth).put("lastSearchMatchCase", lastSearchMatchCase).put("lastFilterMatchCase", lastFilterMatchCase).put("lastShallowSearch", lastShallowSearch).put("recordOpened", recordOpened).put("recentHintShown", recentHintShown)
             .put("openedFiles", JSONArray().also { a -> openedFiles.forEach { a.put(JSONObject().put("source", it.source).put("path", it.path).put("time", it.time)) } })
             .put("drawerBookmarks", drawerBookmarks).put("autoUpdate", autoUpdate).put("privMode", privMode)
             .put("trashEnabled", trashEnabled).put("trashByDefault", trashByDefault)
