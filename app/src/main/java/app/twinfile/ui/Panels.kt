@@ -107,6 +107,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.twinfile.Bookmark
+import app.twinfile.Recent
 import app.twinfile.fs.Paths
 import app.twinfile.fs.Volumes
 import app.twinfile.ops.OpJob
@@ -349,6 +350,7 @@ fun BookmarkPanel(vm: MainViewModel, state: PullSheetState) {
     // 最近 and 书签 are pages: swipe sideways or tap a tab.
     val pager = androidx.compose.foundation.pager.rememberPagerState(if (vm.prefs.bookmarks.isEmpty()) 0 else 1) { 2 }
     var editing by remember { mutableStateOf<Bookmark?>(null) }
+    var editingRecent by remember { mutableStateOf<Recent?>(null) }
     val close: () -> Unit = { scope.launch { state.animateTo(0f) } }
     BackHandler(state.visible) { close() }
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -376,21 +378,22 @@ fun BookmarkPanel(vm: MainViewModel, state: PullSheetState) {
                         Box(Modifier.size(36.dp, 4.dp).clip(RoundedCornerShape(2.dp)).background(LocalTwin.current.muted.copy(alpha = 0.4f)))
                     }
                     TabRow(pager.currentPage, containerColor = Color.Transparent) {
-                        Tab(pager.currentPage == 0, { scope.launch { pager.animateScrollToPage(0) } }, text = { Text("最近") })
+                        Tab(pager.currentPage == 0, { scope.launch { pager.animateScrollToPage(0) } }, text = { Text("最近目录") })
                         Tab(pager.currentPage == 1, { scope.launch { pager.animateScrollToPage(1) } }, text = { Text("书签") })
                     }
                 }
                 androidx.compose.foundation.pager.HorizontalPager(pager, Modifier.fillMaxWidth().weight(1f)) { tab ->
                 LazyColumn(Modifier.fillMaxSize(), contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
                     if (tab == 0) {
-                        if (vm.prefs.recent.isEmpty()) item { Empty("还没有访问记录") }
-                        itemsIndexed(vm.prefs.recent, key = { _, r -> r.source + r.path }) { _, r ->
-                            SheetRow(r.path, Paths.name(r.path), r.isDir, onLong = null) {
-                                vm.openBookmark(vm.active, r.source, r.path, r.isDir); close()
+                        val directories = vm.prefs.recent.filter { it.isDir }.sortedByDescending { it.time }
+                        if (directories.isEmpty()) item { Empty("还没有目录访问记录") }
+                        itemsIndexed(directories, key = { _, r -> "${r.source}:${r.path}" }) { _, r ->
+                            SheetRow(r.path, Paths.name(r.path), true, onLong = { editingRecent = r }) {
+                                vm.openBookmark(vm.active, r.source, r.path); close()
                             }
                         }
                     } else {
-                        if (vm.prefs.bookmarks.isEmpty()) item { Empty("在菜单里点「添加书签」，或长按文件选择「添加书签」") }
+                        if (vm.prefs.bookmarks.isEmpty()) item { Empty("在菜单里点「添加书签」，或长按文件夹选择「添加书签」") }
                         itemsIndexed(vm.prefs.bookmarks, key = { _, b -> b.source + b.path }) { _, b ->
                             SheetRow(b.path, b.name, true, onLong = { editing = b }) {
                                 vm.openBookmark(vm.active, b.source, b.path); close()
@@ -403,6 +406,20 @@ fun BookmarkPanel(vm: MainViewModel, state: PullSheetState) {
         }
     }
     editing?.let { b -> BookmarkEditor(vm, b) { editing = null } }
+    editingRecent?.let { r ->
+        AlertDialog(
+            onDismissRequest = { editingRecent = null },
+            title = { Text(Paths.name(r.path)) },
+            text = { Text(r.path, fontSize = 13.sp, color = LocalTwin.current.muted) },
+            confirmButton = { TextButton({ editingRecent = null }) { Text("完成") } },
+            dismissButton = {
+                TextButton({
+                    vm.prefs.removeDirectoryHistory(r.source, r.path)
+                    editingRecent = null
+                }) { Text("移除", color = LocalTwin.current.error) }
+            },
+        )
+    }
 }
 
 @Composable

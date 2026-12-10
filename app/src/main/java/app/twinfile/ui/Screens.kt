@@ -76,6 +76,7 @@ fun SettingsScreen(vm: MainViewModel, back: () -> Unit) {
     val p = vm.prefs
     var cleanDialog by remember { mutableStateOf(false) }
     var confirmReset by remember { mutableStateOf(0) }
+    var clearHistory by remember { mutableStateOf(0) }
     SimpleScaffold("设置", back) {
         Column(Modifier.verticalScroll(rememberScrollState())) {
             Group("外观")
@@ -86,8 +87,11 @@ fun SettingsScreen(vm: MainViewModel, back: () -> Unit) {
             Toggle("文件夹切换动画", "进入、返回文件夹时列表滑入", p.animateNav) { p.update { animateNav = it } }
             Toggle("恢复目录滚动位置", "返回目录时恢复离开前的位置；关闭后回到顶部", p.restoreScroll) { p.update { restoreScroll = it } }
             Toggle("固定上级目录入口", "滚动列表时，让「..」保持在顶部", p.stickyParent) { p.update { stickyParent = it } }
-            Toggle("记录打开的文件", "仅在本机保存最多 200 条本地文件打开记录", p.recordOpened) { p.update { recordOpened = it } }
             Toggle("显示隐藏文件", "以 . 开头的文件和文件夹", p.showHidden) { p.update { showHidden = it } }
+            Group("历史记录")
+            Toggle("记录打开的文件", "仅在本机保存最多 200 条本地文件打开记录", p.recordOpened) { p.update { recordOpened = it } }
+            Item("清除最近文件记录", "清除最近打开的文件记录") { clearHistory = 1 }
+            Item("清除最近目录记录", "清除最近访问的目录记录") { clearHistory = 2 }
             Group("文件操作")
             Item("默认打开方式", if (p.openers.isEmpty()) "未设置；打开文件时勾选「始终用此应用打开」"
                 else "已为 ${p.openers.size} 种类型设置（${p.openers.keys.take(6).joinToString(" ")}）· 点按全部清除") {
@@ -124,6 +128,20 @@ fun SettingsScreen(vm: MainViewModel, back: () -> Unit) {
             Group("关于")
             Item("TwinFile", "开源免费的双栏文件管理器 · MIT 许可") {}
         }
+    }
+    if (clearHistory != 0) {
+        val files = clearHistory == 1
+        AlertDialog(
+            onDismissRequest = { clearHistory = 0 },
+            title = { Text(if (files) "清除最近文件记录" else "清除最近目录记录") },
+            text = { Text(if (files) "确定清除全部文件打开记录？不会删除实际文件，也不会影响最近目录记录和书签。"
+                else "确定清除全部目录访问记录？不会删除实际文件夹，也不会影响最近文件记录和书签。") },
+            confirmButton = { TextButton({
+                if (files) p.clearOpenedHistory() else p.clearDirectoryHistory()
+                clearHistory = 0
+            }) { Text("清除", color = LocalTwin.current.error) } },
+            dismissButton = { TextButton({ clearHistory = 0 }) { Text("取消") } },
+        )
     }
     if (confirmReset != 0) {
         AlertDialog(onDismissRequest = { confirmReset = 0 },

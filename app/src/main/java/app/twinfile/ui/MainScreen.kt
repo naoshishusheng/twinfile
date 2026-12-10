@@ -496,7 +496,7 @@ fun DialogHost(vm: MainViewModel, d: Dlg, close: () -> Unit, show: (Dlg) -> Unit
                 add(MenuAction("属性", Icons.Filled.Info) { show(Dlg.Props(actionPane, es)) })
                 add(MenuAction("分享", Icons.Filled.Share, isLocal && es.none { it.isDir }) { fileActions.share(actionPane, es) })
                 add(MenuAction("打开方式", Icons.AutoMirrored.Filled.OpenInNew, single != null && !single.isDir) { fileActions.openWith(actionPane, single!!) })
-                add(MenuAction("添加书签", Icons.Filled.Bookmark, single != null) { vm.addBookmark(actionPane, single) })
+                if (single?.isDir == true) add(MenuAction("添加书签", Icons.Filled.Bookmark) { vm.addBookmark(actionPane, single) })
                 add(MenuAction("复制路径", Icons.Filled.Link) {
                     val text = if (searchHit != null) searchHit.source.displayPath(searchHit.path)
                         else es.joinToString("\n") { p.source.displayPath(Paths.join(p.path, it.pathName)) }
@@ -605,7 +605,7 @@ private fun TopBar(vm: MainViewModel, onMenu: () -> Unit, show: (Dlg) -> Unit, n
             }
             if (clearRecent) AlertDialog(onDismissRequest = { clearRecent = false }, title = { Text("清空打开记录") },
                 text = { Text("只清除本机记录，文件会保留。") },
-                confirmButton = { TextButton({ vm.prefs.update { openedFiles.clear(); recent.removeAll { !it.isDir && it.source == "local" } }; clearRecent = false }) { Text("清空记录") } },
+                confirmButton = { TextButton({ vm.prefs.clearOpenedHistory(); clearRecent = false }) { Text("清空记录") } },
                 dismissButton = { TextButton({ clearRecent = false }) { Text("取消") } })
         } else if (!pane.searchMode) {
             IconButton({ vm.openSearch(pane); show(Dlg.Search(pane)) }) { Icon(Icons.Filled.Search, "搜索") }

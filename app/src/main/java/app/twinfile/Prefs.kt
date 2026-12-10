@@ -127,6 +127,17 @@ class Prefs(dir: File) {
         save()
     }
 
+    fun clearOpenedHistory() = update {
+        openedFiles.clear()
+        recent.removeAll { !it.isDir }
+    }
+
+    fun clearDirectoryHistory() = update { recent.removeAll { it.isDir } }
+
+    fun removeDirectoryHistory(source: String, path: String) = update {
+        recent.removeAll { it.isDir && it.source == source && it.path == path }
+    }
+
     fun addRecent(source: String, path: String, isDir: Boolean) {
         if (!isDir && !recordOpened) return
         if (!isDir && source == "local" && recordOpened) {

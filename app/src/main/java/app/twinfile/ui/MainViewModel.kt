@@ -1302,6 +1302,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     // ---- bookmarks & home ----
 
     fun addBookmark(pane: PaneState, entry: FEntry? = null) {
+        if (entry != null && !entry.isDir) return say("只能为文件夹添加书签")
         val path = if (entry != null) Paths.join(pane.path, entry.pathName) else pane.path
         if (prefs.bookmarks.any { it.source == pane.source.id && it.path == path }) return say("已在书签中")
         prefs.update { bookmarks.add(0, Bookmark(pane.source.label(path), pane.source.id, path)) }

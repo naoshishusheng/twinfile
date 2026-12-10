@@ -180,6 +180,6 @@ fun RecentFilesPane(vm: MainViewModel, pane: PaneState, openFile: (PaneState, FE
     dialog?.let { DialogHost(vm, it, { dialog = null }, { dialog = it }, fileActions) }
     if (clear) AlertDialog(onDismissRequest = { clear = false }, title = { Text("清空打开记录") },
         text = { Text("只清除本机记录，文件会保留。") },
-        confirmButton = { TextButton({ vm.prefs.update { openedFiles.clear(); recent.removeAll { !it.isDir && it.source == "local" } }; clear = false }) { Text("清空记录") } },
+        confirmButton = { TextButton({ vm.prefs.clearOpenedHistory(); clear = false }) { Text("清空记录") } },
         dismissButton = { TextButton({ clear = false }) { Text("取消") } })
 }
