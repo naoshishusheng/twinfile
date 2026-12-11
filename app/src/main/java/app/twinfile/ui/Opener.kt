@@ -58,7 +58,7 @@ import java.text.Collator
 import java.util.Locale
 
 /** A file waiting for the user to pick an app in [OpenWithDialog]. */
-data class OpenRequest(val file: File, val mime: String, val builtins: Map<ComponentName, Pair<String, () -> Unit>> = emptyMap())
+data class OpenRequest(val file: File, val mime: String, val builtins: Map<ComponentName, Pair<String, () -> Unit>> = emptyMap(), val installOnly: Boolean = false)
 
 /** Hands local files to other apps through our FileProvider. */
 object Opener {
@@ -129,6 +129,20 @@ object Opener {
     }
 
     fun defaultKey(file: File, mime: String) = Paths.extension(file.name).ifEmpty { mime }
+
+    fun installIntent(context: Context, file: File): Intent = Intent(Intent.ACTION_INSTALL_PACKAGE)
+        .setData(uri(context, file)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+
+    fun installHandlers(context: Context, file: File): List<android.content.pm.ResolveInfo> {
+        @Suppress("DEPRECATION")
+        return context.packageManager.queryIntentActivities(installIntent(context, file), PackageManager.MATCH_DEFAULT_ONLY)
+            .filter { it.activityInfo.packageName != context.packageName }
+            .distinctBy { it.activityInfo.packageName + "/" + it.activityInfo.name }
+    }
+
+    fun install(context: Context, file: File, component: ComponentName? = null): Boolean = runCatching {
+        context.startActivity(installIntent(context, file).apply { this.component = component })
+    }.isSuccess
 
     fun handlers(context: Context, file: File, mime: String): List<android.content.pm.ResolveInfo> {
         val pm = context.packageManager
@@ -221,20 +235,20 @@ private val TYPES = listOf(
 fun OpenWithDialog(req: OpenRequest, savedDefault: String?, setDefault: (String, ComponentName?) -> Unit, close: () -> Unit) {
     val context = LocalContext.current
     var mime by remember(req) { mutableStateOf(req.mime) }
-    val initialDefault = remember(req) { savedDefault }
-    var retained by remember(req) { mutableStateOf(savedDefault) }
-    val initialLast = remember(req, mime) { Opener.getLastHandler(context, req.file, mime) }
-    var always by remember(req) { mutableStateOf(savedDefault != null) }
+    val initialDefault = remember(req) { savedDefault.takeUnless { req.installOnly || (it?.let { value -> ComponentName.unflattenFromString(value) }?.let { c -> c.className.startsWith("builtin.") && c !in req.builtins } == true) } }
+    var retained by remember(req) { mutableStateOf(initialDefault) }
+    val initialLast = remember(req, mime) { if (req.installOnly) null else Opener.getLastHandler(context, req.file, mime) }
+    var always by remember(req) { mutableStateOf(initialDefault != null) }
     var typeMenu by remember(req) { mutableStateOf(false) }
     val apps by produceState<List<AppChoice>?>(null, req, mime) {
         value = null
         value = withContext(Dispatchers.IO) {
             val pm = context.packageManager
             val px = (48 * context.resources.displayMetrics.density).toInt()
-            val internal = if (mime == req.mime) req.builtins.map { (c, action) ->
+            val internal = if (!req.installOnly && mime == req.mime) req.builtins.map { (c, action) ->
                 AppChoice(c, action.first, pm.getApplicationIcon(context.packageName).toBitmap(px, px).asImageBitmap())
             } else emptyList()
-            internal + Opener.handlers(context, req.file, mime).map {
+            internal + (if (req.installOnly) Opener.installHandlers(context, req.file) else Opener.handlers(context, req.file, mime)).map {
                 AppChoice(
                     ComponentName(it.activityInfo.packageName, it.activityInfo.name),
                     it.loadLabel(pm).toString(),
@@ -245,6 +259,11 @@ fun OpenWithDialog(req: OpenRequest, savedDefault: String?, setDefault: (String,
     }
     val key = Opener.defaultKey(req.file, mime)
     fun pick(c: AppChoice, remember: Boolean) {
+        if (req.installOnly) {
+            if (Opener.install(context, req.file, c.component)) close()
+            else android.widget.Toast.makeText(context, "无法启动安装程序", android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
         val setsDefault = remember && retained == null && mime == req.mime
         val usesDefault = mime == req.mime && (setsDefault || c.component.flattenToString() == retained)
         if (setsDefault) setDefault(key, c.component)
@@ -270,7 +289,7 @@ fun OpenWithDialog(req: OpenRequest, savedDefault: String?, setDefault: (String,
         onDismissRequest = close,
         title = {
             Column {
-                Text("打开方式")
+                Text(if (req.installOnly) "安装" else "打开方式")
                 Text(req.file.name, fontSize = 13.sp, color = LocalTwin.current.muted, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
             }
         },
@@ -281,7 +300,7 @@ fun OpenWithDialog(req: OpenRequest, savedDefault: String?, setDefault: (String,
                         Text("正在查找应用…")
                     }
                     else -> if (list.isEmpty()) {
-                        Text("没有能打开这种文件的应用。点「类型」换一种方式打开。", color = LocalTwin.current.muted)
+                        Text(if (req.installOnly) "没有可用的安装程序" else "没有能打开这种文件的应用。点「类型」换一种方式打开。", color = LocalTwin.current.muted)
                     } else {
                         LazyVerticalGrid(
                             GridCells.Fixed(4),
@@ -315,7 +334,7 @@ fun OpenWithDialog(req: OpenRequest, savedDefault: String?, setDefault: (String,
                     }
                 }
                 Spacer(Modifier.height(0.dp))
-                if (mime == req.mime) {
+                if (!req.installOnly && mime == req.mime) {
                     CheckRow(
                         if (Paths.extension(req.file.name).isNotEmpty())
                             "始终用此应用打开 .${Paths.extension(req.file.name)}"
@@ -326,7 +345,7 @@ fun OpenWithDialog(req: OpenRequest, savedDefault: String?, setDefault: (String,
                         always = checked
                         if (!checked && retained != null) { setDefault(key, null); retained = null }
                     }
-                } else {
+                } else if (!req.installOnly) {
                     Text(
                         "按「${TYPES.firstOrNull { it.second == mime }?.first ?: mime}」打开，不会记住",
                         fontSize = 12.sp,
@@ -336,7 +355,7 @@ fun OpenWithDialog(req: OpenRequest, savedDefault: String?, setDefault: (String,
             }
         },
         dismissButton = {
-            Box {
+            if (!req.installOnly) Box {
                 TextButton({ typeMenu = true }) { Text("类型") }
                 DropdownMenu(typeMenu, { typeMenu = false }) {
                     TYPES.forEach { (label, m) -> DropdownMenuItem({ Text(label) }, { mime = m; typeMenu = false }) }
@@ -345,7 +364,11 @@ fun OpenWithDialog(req: OpenRequest, savedDefault: String?, setDefault: (String,
         },
         confirmButton = {
             Row {
-                TextButton({ Opener.launch(context, req.file, mime, null); close() }) { Text("系统选择") }
+                TextButton({
+                    if (!req.installOnly) { Opener.launch(context, req.file, mime, null); close() }
+                    else if (Opener.install(context, req.file)) close()
+                    else android.widget.Toast.makeText(context, "无法启动安装程序", android.widget.Toast.LENGTH_SHORT).show()
+                }) { Text("系统选择") }
                 TextButton(close) { Text("关闭") }
             }
         },

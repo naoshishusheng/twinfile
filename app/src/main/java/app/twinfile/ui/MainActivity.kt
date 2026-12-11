@@ -304,8 +304,19 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+        vm.apkRequest?.let { req ->
+            ApkInfoDialog(req, close = { vm.apkRequest = null },
+                install = { vm.apkRequest = null; vm.openRequest = OpenRequest(req.file, Opener.mime(req.file.name), installOnly = true) },
+                viewArchive = { vm.apkRequest = null; vm.openArchive(req.pane, req.file) },
+                extractHere = if (req.pane.source === vm.app.local) ({
+                    vm.apkRequest = null; pendingExtractPane = req.pane; pendingExtractEntry = req.entry; showExtractConfirm = true
+                }) else null,
+                extractOther = if (req.pane.source === vm.app.local && vm.prefs.dualPane && !vm.other.recentView && !vm.other.trashView && !vm.other.searchMode && vm.other.source === vm.app.local) ({
+                    vm.apkRequest = null; actions.extract(req.pane, req.entry, true)
+                }) else null)
+        }
         vm.openRequest?.let { req ->
-            OpenWithDialog(req, savedDefault = vm.prefs.openers[Opener.defaultKey(req.file, req.mime)], setDefault = { k, c -> vm.prefs.update { if (c == null) openers.remove(k) else openers[k] = c.flattenToString() } },
+            OpenWithDialog(req, savedDefault = if (req.installOnly) null else vm.prefs.openers[Opener.defaultKey(req.file, req.mime)], setDefault = { k, c -> vm.prefs.update { if (c == null) openers.remove(k) else openers[k] = c.flattenToString() } },
                 close = { vm.openRequest = null })
         }
     }
@@ -338,8 +349,9 @@ class MainActivity : ComponentActivity() {
             if (kind.textual || (e.size in 0..64 * 1024 && app.twinfile.fs.Paths.extension(e.name).isEmpty())) add("text", "查看文本内容") {
                 vm.viewer = Viewer.Text(source, app.twinfile.fs.Paths.join(path, e.pathName), e)
             }
-            if (app.twinfile.fs.Paths.extension(e.name) in setOf("zip", "apk", "apks", "xapk", "jar")) add("archive", "查看压缩包") { vm.viewer = null; vm.openArchive(origin, f) }
-            if (source === vm.app.local && Archive.format(e.name) != null) add("extract", "解压") {
+            if (app.twinfile.fs.Paths.extension(e.name) == "apk") add("apk", "APK 详细信息") { vm.viewer = null; vm.apkRequest = ApkRequest(origin, e, f) }
+            if (app.twinfile.fs.Paths.extension(e.name) in setOf("zip", "apks", "xapk", "jar")) add("archive", "查看压缩包") { vm.viewer = null; vm.openArchive(origin, f) }
+            if (source === vm.app.local && app.twinfile.fs.Paths.extension(e.name) != "apk" && Archive.format(e.name) != null) add("extract", "解压") {
                 vm.viewer = null; pendingExtractPane = origin; pendingExtractEntry = e; showExtractConfirm = true
             }
             openExternal(f, choose, builtins)
@@ -410,7 +422,9 @@ class MainActivity : ComponentActivity() {
             }) {
                 runOnUiThread {
                     vm.refreshShowing(targetPane.source, targetPath)
-                    vm.onArchiveFinished(vm.panes[targetPane.index], topNames)
+                    val visibleTarget = vm.panes[targetPane.index]
+                    if (!visibleTarget.searchMode && !visibleTarget.recentView && !visibleTarget.trashView && visibleTarget.source === targetPane.source && visibleTarget.path == targetPath)
+                        vm.onArchiveFinished(visibleTarget, topNames)
                 }
             }
         }

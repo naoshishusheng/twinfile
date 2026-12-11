@@ -491,7 +491,7 @@ fun DialogHost(vm: MainViewModel, d: Dlg, close: () -> Unit, show: (Dlg) -> Unit
                 add(MenuAction("删除", Icons.Filled.Delete) { show(Dlg.Delete(actionPane, es)) })
                 add(MenuAction("重命名", Icons.Filled.DriveFileRenameOutline, single != null && searchHit == null) { show(Dlg.Rename(p, single!!)) })
                 add(MenuAction("创建副本", Icons.Filled.ControlPointDuplicate, searchHit == null) { vm.transfer(p, es, move = false, toSamePane = true) })
-                if (single != null && !single.isDir && app.twinfile.ops.Archive.format(single.name) != null) {
+                if (single != null && !single.isDir && Paths.extension(single.name) != "apk" && app.twinfile.ops.Archive.format(single.name) != null) {
                     if (vm.prefs.dualPane) {
                         val arrow = when (p) {
                             vm.panes[0] -> " →"

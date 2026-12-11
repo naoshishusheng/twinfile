@@ -87,6 +87,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     /** Full-screen image/text viewer, if open. */
     var viewer by mutableStateOf<Viewer?>(null)
     /** File waiting in the 打开方式 dialog. */
+    var apkRequest by mutableStateOf<ApkRequest?>(null)
     var openRequest by mutableStateOf<OpenRequest?>(null)
     /** Bumped when something outside asks to show a file; the main screen comes to the front. */
     var locateTick by mutableIntStateOf(0)
@@ -738,6 +739,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
             isText -> {
                 viewer = Viewer.Text(pane.source, path, e)
+            }
+            Paths.extension(e.name) == "apk" -> {
+                val origin = PaneState(pane.index, pane.source) { prefs.showHidden }.apply { this.path = pane.path }
+                withLocalCopy(origin, e) { apkRequest = ApkRequest(origin, e, it) }
             }
             isArchive -> {
                 withLocalCopy(pane, e) { openArchive(pane, it) }

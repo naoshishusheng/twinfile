@@ -196,29 +196,22 @@ private fun AppDialog(vm: MainViewModel, app: AppItem, close: () -> Unit, onExtr
         title = { Text(app.label, maxLines = 2) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                @Composable fun row(k: String, v: String?) {
-                    if (v.isNullOrEmpty()) return
-                    Row(Modifier.padding(vertical = 2.dp)) {
-                        Text(k, Modifier.width(76.dp), fontSize = 13.sp, color = LocalTwin.current.muted)
-                        SelectionContainer { Text(v, fontSize = 13.sp) }
-                    }
-                }
                 val p = d?.pkg
-                row("包名", app.pkg)
-                row("版本", p?.let {
+                AppDetailRow("包名", app.pkg)
+                AppDetailRow("版本", p?.let {
                     val code = if (Build.VERSION.SDK_INT >= 28) it.longVersionCode else @Suppress("DEPRECATION") it.versionCode.toLong()
                     "${it.versionName} ($code)"
                 })
-                row("安装包", Format.size(app.size) + if (ApkExtract.isSplit(app.info)) "（${ApkExtract.files(app.info).size} 个分包）" else "")
-                row("目标系统", "API ${app.info.targetSdkVersion}")
-                if (Build.VERSION.SDK_INT >= 24) row("最低系统", "API ${app.info.minSdkVersion}")
-                row("UID", app.info.uid.toString())
-                row("首次安装", p?.let { Format.fullTime(it.firstInstallTime) })
-                row("最后更新", p?.let { Format.fullTime(it.lastUpdateTime) })
-                row("APK 路径", app.info.sourceDir)
-                row("数据目录", app.info.dataDir)
-                row("签名", d?.certSubject)
-                row("SHA-256", d?.certSha256)
+                AppDetailRow("安装包", Format.size(app.size) + if (ApkExtract.isSplit(app.info)) "（${ApkExtract.files(app.info).size} 个分包）" else "")
+                AppDetailRow("目标系统", "API ${app.info.targetSdkVersion}")
+                if (Build.VERSION.SDK_INT >= 24) AppDetailRow("最低系统", "API ${app.info.minSdkVersion}")
+                AppDetailRow("UID", app.info.uid.toString())
+                AppDetailRow("首次安装", p?.let { Format.fullTime(it.firstInstallTime) })
+                AppDetailRow("最后更新", p?.let { Format.fullTime(it.lastUpdateTime) })
+                AppDetailRow("APK 路径", app.info.sourceDir)
+                AppDetailRow("数据目录", app.info.dataDir)
+                AppDetailRow("签名", d?.certSubject)
+                AppDetailRow("SHA-256", d?.certSha256)
             }
         },
         confirmButton = {
@@ -255,4 +248,13 @@ private fun AppDialog(vm: MainViewModel, app: AppItem, close: () -> Unit, onExtr
             }
         },
     )
+}
+
+@Composable
+internal fun AppDetailRow(k: String, v: String?) {
+    if (v.isNullOrEmpty()) return
+    Row(Modifier.padding(vertical = 2.dp)) {
+        Text(k, Modifier.width(76.dp), fontSize = 13.sp, color = LocalTwin.current.muted)
+        SelectionContainer { Text(v, fontSize = 13.sp) }
+    }
 }
