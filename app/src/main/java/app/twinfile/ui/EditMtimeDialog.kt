@@ -13,7 +13,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import app.twinfile.fs.SearchHit
 import app.twinfile.fs.LocalSource
-import java.time.ZoneId
 import java.time.Instant
 
 internal fun canEditMtime(hits: List<SearchHit>) = hits.isNotEmpty() && hits.all {
@@ -22,11 +21,11 @@ internal fun canEditMtime(hits: List<SearchHit>) = hits.isNotEmpty() && hits.all
 
 @Composable
 internal fun EditMtimeDialog(vm: MainViewModel, hits: List<SearchHit>, initial: Long?, close: () -> Unit, updated: () -> Unit) {
-    val start = remember { Instant.ofEpochMilli(initial ?: System.currentTimeMillis()).atZone(ZoneId.systemDefault()) }
-    var parts by remember { mutableStateOf(listOf(start.year, start.monthValue, start.dayOfMonth, start.hour, start.minute, start.second).mapIndexed { i, v -> v.toString().padStart(if (i == 0) 4 else 2, '0') }) }
+    val start = remember { Instant.ofEpochMilli(initial ?: System.currentTimeMillis()) }
+    var parts by remember { mutableStateOf(DateCalendar.parts(start.toEpochMilli())) }
     var mode by remember { mutableStateOf(MtimeParseMode.values().firstOrNull { it.name == vm.prefs.mtimeParseMode } ?: MtimeParseMode.DATE) }
     var menuExpanded by remember { mutableStateOf(false) }
-    var raw by remember { mutableStateOf(if (mode == MtimeParseMode.SECONDS) start.toEpochSecond().toString() else "") }
+    var raw by remember { mutableStateOf(if (mode == MtimeParseMode.SECONDS) start.epochSecond.toString() else "") }
     var invalidRaw by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     val parsedInstant = if (mode == MtimeParseMode.DATE) null else parseMtimeInstant(raw, mode)
@@ -70,9 +69,7 @@ internal fun EditMtimeDialog(vm: MainViewModel, hits: List<SearchHit>, initial: 
                                         raw = current?.epochSecond?.toString() ?: ""
                                     } else {
                                         if (current != null) {
-                                            val local = current.atZone(ZoneId.systemDefault())
-                                            parts = listOf(local.year, local.monthValue, local.dayOfMonth, local.hour, local.minute, local.second)
-                                                .mapIndexed { i, v -> v.toString().padStart(if (i == 0) 4 else 2, '0') }
+                                            parts = DateCalendar.parts(current.toEpochMilli())
                                         }
                                         raw = ""
                                     }

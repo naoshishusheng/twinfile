@@ -1050,7 +1050,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (pane.searchMode) {
             val ref = pane.selectedSearchHits().ifEmpty { say("先选中一个项目作为参照"); return }
             fun periodKey(t: Long): Int {
-                val c = Calendar.getInstance().apply { timeInMillis = t }
+                val c = DateCalendar.calendar(locale = java.util.Locale.getDefault()).apply { timeInMillis = t }
                 val y = c.get(Calendar.YEAR)
                 return when (period) {
                     Period.DAY -> y * 1000 + c.get(Calendar.DAY_OF_YEAR)
@@ -1068,7 +1068,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         fun key(t: Long): Int {
-            val c = Calendar.getInstance().apply { timeInMillis = t }
+            val c = DateCalendar.calendar(locale = java.util.Locale.getDefault()).apply { timeInMillis = t }
             val y = c.get(Calendar.YEAR)
             return when (period) {
                 Period.DAY -> y * 1000 + c.get(Calendar.DAY_OF_YEAR)

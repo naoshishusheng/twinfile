@@ -1,7 +1,5 @@
 package app.twinfile.ui
 
-import java.time.LocalDateTime
-import java.time.ZoneId
 import java.time.Instant
 
 internal fun parseMtimeParts(text: String): List<String>? {
@@ -23,7 +21,7 @@ internal fun parseMtimeInstant(text: String, mode: MtimeParseMode): Instant? = r
     val s = text.trim()
     require(s.matches(Regex("[+-]?[0-9]+")))
     val instant = Instant.ofEpochSecond(s.toLong())
-    require(instant.atZone(ZoneId.systemDefault()).year in 1..9999)
+    require(DateCalendar.supported(instant.toEpochMilli()))
     instant
 }.getOrNull()
 
@@ -31,11 +29,7 @@ internal fun mtimeMillis(parts: List<String>): Long? = runCatching {
     require(parts.size == 6 && parts.all { it.isNotEmpty() && it.all { c -> c in '0'..'9' } })
     val p = parts.map { it.toInt() }
     require(p[0] in 1..9999)
-    val local = LocalDateTime.of(p[0], p[1], p[2], p[3], p[4], p[5])
-    val offsets = ZoneId.systemDefault().rules.getValidOffsets(local)
-    require(offsets.isNotEmpty())
-    local.toInstant(offsets.first()).toEpochMilli()
+    DateCalendar.millis(p)
 }.getOrNull()
 
-internal fun mtimePreview(time: Instant): String = time.atZone(ZoneId.systemDefault())
-    .format(java.time.format.DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm:ss", java.util.Locale.US))
+internal fun mtimePreview(time: Instant): String = Format.fullTime(time.toEpochMilli(), known = true)

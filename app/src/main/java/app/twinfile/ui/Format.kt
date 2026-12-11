@@ -1,12 +1,9 @@
 package app.twinfile.ui
 
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 object Format {
-    private val short = SimpleDateFormat("yy-MM-dd HH:mm", Locale.US)
-    private val full = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
+    private val short = DateCalendar.formatter("yy-MM-dd HH:mm")
+    private val full = DateCalendar.formatter("yyyy-MM-dd HH:mm:ss")
 
     fun size(bytes: Long): String {
         if (bytes < 0) return ""
@@ -21,8 +18,8 @@ object Format {
         return if (v >= 100) "%.0f %s".format(v, units[i]) else "%.1f %s".format(v, units[i])
     }
 
-    fun time(ms: Long, known: Boolean = false): String = if (!known && ms <= 0) "" else synchronized(short) { short.format(Date(ms)) }
-    fun fullTime(ms: Long, known: Boolean = false): String = if (!known && ms <= 0) "" else synchronized(full) { full.format(Date(ms)) }
+    fun time(ms: Long, known: Boolean = false): String = if (!known && ms <= 0) "" else DateCalendar.format(short, ms)
+    fun fullTime(ms: Long, known: Boolean = false): String = if (!known && ms <= 0) "" else DateCalendar.format(full, ms)
 
     fun bytesExact(bytes: Long): String = "%,d 字节".format(bytes)
 }
