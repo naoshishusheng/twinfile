@@ -273,10 +273,13 @@ private fun copyText(context: Context, text: String) {
 
 /** Size, time, permissions; for a single file also MD5/SHA-1/SHA-256/CRC32 on demand. */
 @Composable
-fun PropertiesDialog(source: FileSource, dir: String, entries: List<FEntry>, onDismiss: () -> Unit) {
+fun PropertiesDialog(source: FileSource, dir: String, entries: List<FEntry>, onDismiss: () -> Unit, vm: MainViewModel) {
     val context = LocalContext.current
     val single = entries.singleOrNull()
-    val stat by androidx.compose.runtime.produceState<FEntry?>(null, single) {
+    var editingTime by remember { mutableStateOf(false) }
+    var timeRevision by remember { mutableStateOf(0) }
+    val targets = remember(source, dir, entries) { entries.map { app.twinfile.fs.SearchHit(source, dir, it) } }
+    val stat by androidx.compose.runtime.produceState<FEntry?>(null, single, timeRevision) {
         if (single != null) value = withContext(Dispatchers.IO) { runCatching { source.stat(Paths.join(dir, single.pathName)) }.getOrNull() }
     }
     // Recursive size of folders, counted in the background.
@@ -319,7 +322,7 @@ fun PropertiesDialog(source: FileSource, dir: String, entries: List<FEntry>, onD
                 Prop("大小", "${Format.size(bytes)}（${Format.bytesExact(bytes)}）${if (done) "" else " …"}")
                 if (entries.any { it.isDir }) Prop("包含", "$files 个文件，${(dirs - entries.count { it.isDir }).coerceAtLeast(0)} 个文件夹")
                 if (single != null) {
-                    Prop("修改时间", Format.fullTime(single.mtime))
+                    Prop("修改时间", Format.fullTime(stat?.mtime ?: single.mtime))
                     stat?.perms?.let { Prop("权限", it) }
                     if (stat?.isLink == true) Prop("链接", "符号链接")
                 }
@@ -328,6 +331,9 @@ fun PropertiesDialog(source: FileSource, dir: String, entries: List<FEntry>, onD
                     if (!hashing) TextButton({ hashing = true }) { Text("计算校验值") }
                     else HashBlock(source, Paths.join(dir, single.pathName), single.size) { copyText(context, it) }
                 }
+                if (vm.prefs.allowEditMtime && canEditMtime(targets)) {
+                    TextButton({ editingTime = true }) { Text("变更修改时间") }
+                }
             }
         },
         confirmButton = { TextButton(onDismiss) { Text("关闭") } },
@@ -335,6 +341,7 @@ fun PropertiesDialog(source: FileSource, dir: String, entries: List<FEntry>, onD
             TextButton({ copyText(context, source.displayPath(if (single != null) Paths.join(dir, single.pathName) else dir)) }) { Text("复制路径") }
         },
     )
+    if (editingTime) EditMtimeDialog(vm, targets, stat?.mtime ?: single?.mtime, { editingTime = false }, { timeRevision++ })
 }
 
 /**
@@ -345,9 +352,11 @@ fun PropertiesDialog(source: FileSource, dir: String, entries: List<FEntry>, onD
 @Composable
 fun SearchPropertiesDialog(
     hits: List<app.twinfile.fs.SearchHit>,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    vm: MainViewModel
 ) {
     val context = LocalContext.current
+    var editingTime by remember { mutableStateOf(false) }
     // 递归统计所有选中项目的大小和文件数量
     val total by androidx.compose.runtime.produceState(
         Triple(0L, 0, 0) to false,
@@ -411,6 +420,9 @@ fun SearchPropertiesDialog(
                         "$files 个文件，${(dirs - hits.count { it.entry.isDir }).coerceAtLeast(0)} 个文件夹"
                     )
                 }
+                if (vm.prefs.allowEditMtime && canEditMtime(hits)) {
+                    TextButton({ editingTime = true }) { Text("变更修改时间") }
+                }
             }
         },
         confirmButton = {
@@ -429,6 +441,7 @@ fun SearchPropertiesDialog(
             }
         }
     )
+    if (editingTime) EditMtimeDialog(vm, hits, null, { editingTime = false }, {})
 }
 
 @Composable

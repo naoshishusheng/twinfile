@@ -488,6 +488,48 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         for (p in panes) if (p.source === source && dirs.any { it == p.path }) refresh(p)
     }
 
+    /** Explicit metadata editing, independent of the best-effort copy timestamp option. */
+    fun editModificationTime(hits: List<SearchHit>, time: Long, done: () -> Unit) {
+        if (!prefs.allowEditMtime || !canEditMtime(hits)) { done(); return }
+        val targets = hits.distinctBy { it.source.id to it.path }
+        viewModelScope.launch {
+            val (actual, failures) = withContext(Dispatchers.IO) {
+                val changed = mutableMapOf<Pair<String, String>, FEntry>()
+                val errors = mutableListOf<String>()
+                for (hit in targets) {
+                    try {
+                        val file = File(hit.path)
+                        if (!file.exists() || java.nio.file.Files.isSymbolicLink(file.toPath()))
+                            throw FsException("项目不存在或为符号链接")
+                        if (!file.setLastModified(time)) throw FsException("无法设置修改时间")
+                        val entry = hit.source.stat(hit.path) ?: throw FsException("无法读取修改结果")
+                        changed[hit.source.id to hit.path] = entry
+                        // Some storage formats round timestamps to two-second boundaries.
+                        if (kotlin.math.abs(entry.mtime - time) >= 2000L) throw FsException("实际修改时间与目标不符")
+                    } catch (e: Exception) {
+                        errors += "${hit.entry.name}：${e.message ?: "修改失败"}"
+                    }
+                }
+                changed to errors
+            }
+            storageVersion++
+            for (p in panes) {
+                if (p.trashView) continue
+                for (i in p.searchResults.indices) {
+                    val hit = p.searchResults[i]
+                    val entry = actual[hit.source.id to hit.path] ?: continue
+                    p.searchResults[i] = hit.copy(entry = entry,
+                        recentTime = if (p.recentView && !p.recentOpened) entry.mtime else hit.recentTime)
+                }
+                if (!p.searchMode && !p.recentView && targets.any { it.source.id == p.source.id && it.parentPath == p.path }) refresh(p)
+            }
+            done()
+            if (failures.isNotEmpty()) Ops.startFailureOnly("变更修改时间") {
+                throw FsException("成功 ${targets.size - failures.size} 项，失败 ${failures.size} 项\n" + failures.take(10).joinToString("\n"))
+            }
+        }
+    }
+
     fun refreshAll() {
         storageVersion++
         panes.forEach { refresh(it) }

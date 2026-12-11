@@ -113,6 +113,8 @@ fun SettingsScreen(vm: MainViewModel, back: () -> Unit) {
             Item("右窗口首页", p.homeRight.ifEmpty { "内部存储" }) { confirmReset = 3 }
             Text("在主界面菜单里点「设为首页」修改；点这里恢复为内部存储。", Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                 fontSize = 12.sp, color = LocalTwin.current.muted)
+            Group("高级功能")
+            Toggle("允许变更修改时间", "在属性中手动变更文件或文件夹的修改时间", p.allowEditMtime) { p.update { allowEditMtime = it } }
             Group("高级访问")
             PrivPicker(vm)
             Group("更新")

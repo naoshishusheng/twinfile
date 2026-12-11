@@ -373,8 +373,8 @@ fun DialogHost(vm: MainViewModel, d: Dlg, close: () -> Unit, show: (Dlg) -> Unit
             scopeLabel = if (d.pane.recentView) "仅用于最近文件" else if (d.pane.searchMode) "仅用于此次搜索" else "仅用于此文件夹",
             initialSort = if (d.pane.searchMode) d.pane.searchSort else d.pane.sort,
         )
-        is Dlg.Props -> PropertiesDialog(d.pane.source, d.pane.path, d.entries, close)
-        is Dlg.SearchProps -> SearchPropertiesDialog(d.hits, close)
+        is Dlg.Props -> PropertiesDialog(d.pane.source, d.pane.path, d.entries, close, vm)
+        is Dlg.SearchProps -> SearchPropertiesDialog(d.hits, close, vm)
         is Dlg.SearchDelete -> AlertDialog(
             onDismissRequest = close,
             title = { Text("删除 ${d.hits.size} 项？") },
