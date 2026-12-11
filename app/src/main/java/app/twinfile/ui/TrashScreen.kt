@@ -32,6 +32,9 @@ import app.twinfile.fs.Paths
 import app.twinfile.fs.Volumes
 import app.twinfile.ops.Ops
 import app.twinfile.ops.Trash
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.runBlocking
@@ -39,7 +42,31 @@ import kotlinx.coroutines.runBlocking
 enum class TrashSort(val label: String) { DELETED("删除时间"), NAME("名称"), DATE("修改时间"), SIZE("大小"), TYPE("类型") }
 internal fun Trash.Item.key() = trashDir.path + "/" + id
 
+private const val HOUR_MS = 3_600_000L
+private const val DAY_MS = 86_400_000L
+
+private fun Trash.Item.cleanAt(days: Int): Long = deletedAt + days * DAY_MS
+
+private fun remainingLabel(ms: Long, detailed: Boolean): String = when {
+    ms <= 0 -> "即将自动清理"
+    ms >= DAY_MS -> if (detailed) "${ms / DAY_MS} 天 ${ms % DAY_MS / HOUR_MS} 小时" else "${ms / DAY_MS} 天后清理"
+    ms >= HOUR_MS -> if (detailed) "${ms / HOUR_MS} 小时 ${ms % HOUR_MS / 60_000L} 分钟" else "${ms / HOUR_MS} 小时后清理"
+    !detailed -> "不足 1 小时后清理"
+    ms >= 60_000L -> "${ms / 60_000L} 分钟"
+    else -> "不足 1 分钟"
+}
+
+private fun Trash.Item.timeDetails(days: Int, now: Long): String = buildString {
+    append("删除时间：${Format.fullTime(deletedAt)}")
+    if (days > 0) {
+        val deadline = cleanAt(days)
+        append("\n预计清理时间：${Format.fullTime(deadline)}")
+        append("\n剩余时间：${remainingLabel(deadline - now, true)}")
+    }
+}
+
 internal class TrashUiState {
+    var now by mutableStateOf(System.currentTimeMillis())
     var records by mutableStateOf(emptyList<Trash.Item>())
     var menu by mutableStateOf(emptyList<Trash.Item>())
     var restore by mutableStateOf<List<Trash.Item>?>(null)
@@ -66,6 +93,16 @@ internal fun TrashHost(vm: MainViewModel, content: @Composable () -> Unit) {
     val state = remember { TrashUiState() }
     val context = LocalContext.current
     val open = vm.panes.any { it.trashView }
+    val days = vm.prefs.trashAutoCleanDays
+    LaunchedEffect(open, days) {
+        state.now = System.currentTimeMillis()
+        if (open && days > 0) {
+            while (true) {
+                delay(60_000L)
+                state.now = System.currentTimeMillis()
+            }
+        }
+    }
     LaunchedEffect(open, vm.storageVersion) {
         if (open) {
             state.loading = true
@@ -95,7 +132,7 @@ internal fun TrashHost(vm: MainViewModel, content: @Composable () -> Unit) {
             if (errors.isNotEmpty()) throw IllegalStateException(errors.joinToString("\n"))
         }, done = { runBlocking(Dispatchers.Main) { state.busy = false; vm.refreshAll() } })
     }
-    if (state.picked.isNotEmpty()) AlertDialog(onDismissRequest = { state.picked = emptyList() }, title = { Text(if (state.picked.size == 1) state.picked.first().name else "${state.picked.size} 项") }, text = { Column { if (state.picked.size == 1) Text("原位置：${state.picked.first().originalPath}"); if (state.picked.size == 1) Text("删除时间：${Format.time(state.picked.first().deletedAt)}") } }, confirmButton = { TextButton({ act(state.picked, true) }) { Text("恢复") } }, dismissButton = { TextButton({ state.purge = state.picked; state.picked = emptyList() }) { Text("彻底删除", color = LocalTwin.current.error) } })
+    if (state.picked.isNotEmpty()) AlertDialog(onDismissRequest = { state.picked = emptyList() }, title = { Text(if (state.picked.size == 1) state.picked.first().name else "${state.picked.size} 项") }, text = { Column { if (state.picked.size == 1) Text("原位置：${state.picked.first().originalPath}"); if (state.picked.size == 1) Text(state.picked.first().timeDetails(days, state.now)) } }, confirmButton = { TextButton({ act(state.picked, true) }) { Text("恢复") } }, dismissButton = { TextButton({ state.purge = state.picked; state.picked = emptyList() }) { Text("彻底删除", color = LocalTwin.current.error) } })
     if (state.menu.isNotEmpty()) {
         val items = state.menu
         ItemMenu(if (items.size == 1) items.first().name else "已选 ${items.size} 项", listOf(
@@ -106,7 +143,7 @@ internal fun TrashHost(vm: MainViewModel, content: @Composable () -> Unit) {
     }
     state.restore?.let { items -> AlertDialog(onDismissRequest = { state.restore = null }, title = { Text("恢复") }, text = { Text("将 ${items.size} 项恢复到原位置？") }, confirmButton = { TextButton({ act(items, true) }) { Text("恢复") } }, dismissButton = { TextButton({ state.restore = null }) { Text("取消") } }) }
     state.purge?.let { items -> AlertDialog(onDismissRequest = { state.purge = null }, title = { Text("彻底删除") }, text = { Text("${items.size} 项将被永久删除。") }, confirmButton = { TextButton({ act(items, false) }) { Text("删除", color = LocalTwin.current.error) } }, dismissButton = { TextButton({ state.purge = null }) { Text("取消") } }) }
-    if (state.properties.isNotEmpty()) AlertDialog(onDismissRequest = { state.properties = emptyList() }, title = { Text("属性") }, text = { Text(if (state.properties.size == 1) state.properties.first().let { "名称：${it.name}\n原位置：${it.originalPath}\n删除时间：${Format.time(it.deletedAt)}\n大小：${Format.size(it.size)}" } else "${state.properties.size} 项 · ${Format.size(state.properties.filter { !it.isDir }.sumOf { it.size.coerceAtLeast(0) })}") }, confirmButton = { TextButton({ state.properties = emptyList() }) { Text("确定") } })
+    if (state.properties.isNotEmpty()) AlertDialog(onDismissRequest = { state.properties = emptyList() }, title = { Text("属性") }, text = { Text(if (state.properties.size == 1) state.properties.first().let { "名称：${it.name}\n原位置：${it.originalPath}\n${it.timeDetails(days, state.now)}\n大小：${Format.size(it.size)}" } else "${state.properties.size} 项 · ${Format.size(state.properties.filter { !it.isDir }.sumOf { it.size.coerceAtLeast(0) })}") }, confirmButton = { TextButton({ state.properties = emptyList() }) { Text("确定") } })
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -134,10 +171,17 @@ internal fun TrashPaneContent(vm: MainViewModel, pane: PaneState, compact: Boole
             items(visible, key = { it.key() }) { item ->
                 val key = item.key()
                 val hit = SearchHit(vm.app.local, item.file.parent ?: "/", FEntry(item.name, item.isDir, item.size, item.deletedAt), recentTime = item.deletedAt)
+                val remaining = item.cleanAt(vm.prefs.trashAutoCleanDays) - state.now
+                val urgent = vm.prefs.trashAutoCleanDays > 0 && remaining <= 3 * DAY_MS
+                val timeLabel = if (urgent) remainingLabel(remaining, false) else Format.time(item.deletedAt)
+                val timeColor = if (urgent) {
+                    if (remaining < DAY_MS) twin.error else if (MaterialTheme.colorScheme.background.luminance() < 0.5f) Color(0xFFFFB74D) else Color(0xFF9A5B00)
+                } else null
                 SearchResultRow(hit, compact, key in pane.searchSelected, if (pane.swipeKey == key) pane.swipeOffset else 0f,
                     onClick = { vm.focus = pane.index; if (pane.searchSelected.isNotEmpty()) pane.searchSelected = if (key in pane.searchSelected) pane.searchSelected - key else pane.searchSelected + key else if (!state.busy) state.picked = listOf(item) },
                     onLongClick = { vm.focus = pane.index; if (!state.busy) state.menu = if (key in pane.searchSelected) visible.filter { it.key() in pane.searchSelected } else listOf(item) },
-                    subtitle = Format.time(item.deletedAt) + " · " + vm.app.local.displayPath(Paths.parent(item.originalPath) ?: "/"))
+                    subtitle = timeLabel + " · " + vm.app.local.displayPath(Paths.parent(item.originalPath) ?: "/"),
+                    subtitlePrefixColor = timeColor, subtitlePrefixLength = timeLabel.length)
             }
         }
         if (visible.isEmpty()) {

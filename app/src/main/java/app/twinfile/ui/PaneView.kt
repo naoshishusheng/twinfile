@@ -47,6 +47,10 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import android.view.HapticFeedbackConstants
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -290,6 +294,8 @@ internal fun SearchResultRow(
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     subtitle: String? = null,
+    subtitlePrefixColor: Color? = null,
+    subtitlePrefixLength: Int = 0,
 ) {
     val twin = LocalTwin.current
     val held = swipeOffset != 0f
@@ -317,8 +323,15 @@ internal fun SearchResultRow(
                 maxLines = 2, overflow = TextOverflow.MiddleEllipsis,
                 color = if (hit.hidden) twin.muted else MaterialTheme.colorScheme.onSurface,
             )
+            val detail = subtitle ?: ((hit.recentTime?.let { Format.time(it) + " · " } ?: "") + hit.source.displayPath(hit.parentPath))
             Text(
-                subtitle ?: ((hit.recentTime?.let { Format.time(it) + " · " } ?: "") + hit.source.displayPath(hit.parentPath)), fontSize = 11.sp, lineHeight = 14.sp,
+                buildAnnotatedString {
+                    val end = subtitlePrefixLength.coerceIn(0, detail.length)
+                    if (subtitlePrefixColor != null && end > 0) {
+                        withStyle(SpanStyle(color = subtitlePrefixColor)) { append(detail.substring(0, end)) }
+                        append(detail.substring(end))
+                    } else append(detail)
+                }, fontSize = 11.sp, lineHeight = 14.sp,
                 color = twin.muted, maxLines = 2, overflow = TextOverflow.Ellipsis,
             )
         }
