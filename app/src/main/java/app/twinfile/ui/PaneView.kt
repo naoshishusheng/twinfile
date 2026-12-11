@@ -323,7 +323,7 @@ internal fun SearchResultRow(
                 maxLines = 2, overflow = TextOverflow.MiddleEllipsis,
                 color = if (hit.hidden) twin.muted else MaterialTheme.colorScheme.onSurface,
             )
-            val detail = subtitle ?: ((hit.recentTime?.let { Format.time(it) + " · " } ?: "") + hit.source.displayPath(hit.parentPath))
+            val detail = subtitle ?: ((hit.recentTime?.let { Format.time(it, hit.source is app.twinfile.fs.LocalSource && !hit.entry.isLink) + " · " } ?: "") + hit.source.displayPath(hit.parentPath))
             Text(
                 buildAnnotatedString {
                     val end = subtitlePrefixLength.coerceIn(0, detail.length)
@@ -446,8 +446,8 @@ private fun FileRow(
                 color = textColor,
             )
             if (!compact || !e.isDir) {
-                val meta = if (e.isDir) Format.time(e.mtime)
-                else Format.time(e.mtime).replace(' ', Typography.nbsp) + "  " + Format.size(e.size).replace(' ', Typography.nbsp)
+                val meta = if (e.isDir) Format.time(e.mtime, pane.source is app.twinfile.fs.LocalSource && !e.isLink)
+                else Format.time(e.mtime, pane.source is app.twinfile.fs.LocalSource && !e.isLink).replace(' ', Typography.nbsp) + "  " + Format.size(e.size).replace(' ', Typography.nbsp)
                 Text(meta, fontSize = 11.sp, lineHeight = 14.sp, color = twin.muted, maxLines = 2)
             }
         }

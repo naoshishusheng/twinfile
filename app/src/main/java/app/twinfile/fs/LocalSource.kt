@@ -50,7 +50,7 @@ class LocalSource(
             name = f.name.ifEmpty { "/" },
             isDir = dir,
             size = if (dir) -1 else f.length(),
-            mtime = f.lastModified(),
+            mtime = if (f.lastModified() <= 0L && !isLink(f)) runCatching { java.nio.file.Files.getLastModifiedTime(f.toPath()).toMillis() }.getOrDefault(f.lastModified()) else f.lastModified(),
             perms = if (withPerms) permsOf(f) else null,
             isLink = isLink(f),
         )

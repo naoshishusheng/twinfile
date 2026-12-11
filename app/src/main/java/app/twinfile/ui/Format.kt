@@ -21,8 +21,8 @@ object Format {
         return if (v >= 100) "%.0f %s".format(v, units[i]) else "%.1f %s".format(v, units[i])
     }
 
-    fun time(ms: Long): String = if (ms <= 0) "" else synchronized(short) { short.format(Date(ms)) }
-    fun fullTime(ms: Long): String = if (ms <= 0) "" else synchronized(full) { full.format(Date(ms)) }
+    fun time(ms: Long, known: Boolean = false): String = if (!known && ms <= 0) "" else synchronized(short) { short.format(Date(ms)) }
+    fun fullTime(ms: Long, known: Boolean = false): String = if (!known && ms <= 0) "" else synchronized(full) { full.format(Date(ms)) }
 
     fun bytesExact(bytes: Long): String = "%,d 字节".format(bytes)
 }

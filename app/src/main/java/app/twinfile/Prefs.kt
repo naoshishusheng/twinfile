@@ -45,6 +45,7 @@ class Prefs(dir: File) {
     var trashByDefault by mutableStateOf(true)
     var trashAutoCleanDays by mutableStateOf(30)
     var allowEditMtime by mutableStateOf(false)
+    var mtimeParseMode by mutableStateOf("DATE")
     var keepMtime by mutableStateOf(true)
     var homeLeft by mutableStateOf("")
     var homeRight by mutableStateOf("")
@@ -83,6 +84,10 @@ class Prefs(dir: File) {
         trashByDefault = j.optBoolean("trashByDefault", true)
         trashAutoCleanDays = j.optInt("trashAutoCleanDays", 30)
         allowEditMtime = j.optBoolean("allowEditMtime", false)
+        mtimeParseMode = when (j.optString("mtimeParseMode", "DATE")) {
+            "SECONDS", "MILLIS", "MICROS", "NANOS" -> "SECONDS"
+            else -> "DATE"
+        }
         keepMtime = j.optBoolean("keepMtime", true)
         homeLeft = j.optString("homeLeft")
         homeRight = j.optString("homeRight")
@@ -116,7 +121,7 @@ class Prefs(dir: File) {
             .put("openedFiles", JSONArray().also { a -> openedFiles.forEach { a.put(JSONObject().put("source", it.source).put("path", it.path).put("time", it.time)) } })
             .put("drawerBookmarks", drawerBookmarks).put("autoUpdate", autoUpdate).put("privMode", privMode)
             .put("trashEnabled", trashEnabled).put("trashByDefault", trashByDefault)
-            .put("trashAutoCleanDays", trashAutoCleanDays).put("keepMtime", keepMtime).put("allowEditMtime", allowEditMtime)
+            .put("trashAutoCleanDays", trashAutoCleanDays).put("keepMtime", keepMtime).put("allowEditMtime", allowEditMtime).put("mtimeParseMode", mtimeParseMode)
             .put("homeLeft", homeLeft).put("homeRight", homeRight)
             .put("sortLeft", sortJson(sortLeft)).put("sortRight", sortJson(sortRight))
             .put("folderSort", JSONObject().also { o -> folderSort.forEach { (k, v) -> o.put(k, sortJson(v)) } })

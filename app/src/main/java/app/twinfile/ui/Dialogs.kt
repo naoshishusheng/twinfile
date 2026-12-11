@@ -282,6 +282,13 @@ fun PropertiesDialog(source: FileSource, dir: String, entries: List<FEntry>, onD
     val stat by androidx.compose.runtime.produceState<FEntry?>(null, single, timeRevision) {
         if (single != null) value = withContext(Dispatchers.IO) { runCatching { source.stat(Paths.join(dir, single.pathName)) }.getOrNull() }
     }
+    val preciseTime by androidx.compose.runtime.produceState<java.time.Instant?>(null, single, timeRevision) {
+        if (single != null && source is app.twinfile.fs.LocalSource && !single.isLink) {
+            value = withContext(Dispatchers.IO) {
+                runCatching { java.nio.file.Files.getLastModifiedTime(java.io.File(Paths.join(dir, single.pathName)).toPath()).toInstant() }.getOrNull()
+            }
+        }
+    }
     // Recursive size of folders, counted in the background.
     val total by androidx.compose.runtime.produceState(Triple(0L, 0, 0) to false, entries) {
         withContext(Dispatchers.IO) {
@@ -322,7 +329,7 @@ fun PropertiesDialog(source: FileSource, dir: String, entries: List<FEntry>, onD
                 Prop("大小", "${Format.size(bytes)}（${Format.bytesExact(bytes)}）${if (done) "" else " …"}")
                 if (entries.any { it.isDir }) Prop("包含", "$files 个文件，${(dirs - entries.count { it.isDir }).coerceAtLeast(0)} 个文件夹")
                 if (single != null) {
-                    Prop("修改时间", Format.fullTime(stat?.mtime ?: single.mtime))
+                    Prop("修改时间", preciseTime?.let { mtimePreview(it) } ?: Format.fullTime(stat?.mtime ?: single.mtime, source is app.twinfile.fs.LocalSource && !single.isLink))
                     stat?.perms?.let { Prop("权限", it) }
                     if (stat?.isLink == true) Prop("链接", "符号链接")
                 }

@@ -489,28 +489,30 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** Explicit metadata editing, independent of the best-effort copy timestamp option. */
-    fun editModificationTime(hits: List<SearchHit>, time: Long, done: () -> Unit) {
+    fun editModificationTime(hits: List<SearchHit>, time: java.time.Instant, done: () -> Unit) {
         if (!prefs.allowEditMtime || !canEditMtime(hits)) { done(); return }
         val targets = hits.distinctBy { it.source.id to it.path }
         viewModelScope.launch {
-            val (actual, failures) = withContext(Dispatchers.IO) {
+            val (actual, failures, rounded) = withContext(Dispatchers.IO) {
                 val changed = mutableMapOf<Pair<String, String>, FEntry>()
                 val errors = mutableListOf<String>()
+                val rounded = mutableListOf<String>()
                 for (hit in targets) {
                     try {
                         val file = File(hit.path)
                         if (!file.exists() || java.nio.file.Files.isSymbolicLink(file.toPath()))
                             throw FsException("项目不存在或为符号链接")
-                        if (!file.setLastModified(time)) throw FsException("无法设置修改时间")
-                        val entry = hit.source.stat(hit.path) ?: throw FsException("无法读取修改结果")
-                        changed[hit.source.id to hit.path] = entry
-                        // Some storage formats round timestamps to two-second boundaries.
-                        if (kotlin.math.abs(entry.mtime - time) >= 2000L) throw FsException("实际修改时间与目标不符")
+                        val saved = changeMtime(file.toPath(), time)
+                        if (saved != time) rounded += "${hit.entry.name}：${mtimePreview(saved)}"
                     } catch (e: Exception) {
                         errors += "${hit.entry.name}：${e.message ?: "修改失败"}"
+                    } finally {
+                        runCatching { hit.source.stat(hit.path) }.getOrNull()?.let {
+                            changed[hit.source.id to hit.path] = it
+                        }
                     }
                 }
-                changed to errors
+                Triple(changed, errors, rounded)
             }
             storageVersion++
             for (p in panes) {
@@ -525,7 +527,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
             done()
             if (failures.isNotEmpty()) Ops.startFailureOnly("变更修改时间") {
-                throw FsException("成功 ${targets.size - failures.size} 项，失败 ${failures.size} 项\n" + failures.take(10).joinToString("\n"))
+                val summary = "成功 ${targets.size - failures.size} 项，失败 ${failures.size} 项" +
+                    if (rounded.isNotEmpty()) "，其中 ${rounded.size} 项成功但保存精度降低" else ""
+                throw FsException(summary + "\n" + failures.take(10).joinToString("\n"))
+            } else if (rounded.isNotEmpty()) {
+                Ops.warn("修改时间精度警告", if (targets.size == 1)
+                    "修改时间已变更，但文件系统未能保留完整的时间精度。\n实际保存：${rounded.first()}"
+                else "已修改 ${targets.size} 个项目，其中 ${rounded.size} 个项目的时间精度降低。")
             }
         }
     }
