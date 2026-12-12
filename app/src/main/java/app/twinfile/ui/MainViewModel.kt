@@ -1008,22 +1008,59 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun deleteSearchHits(pane: PaneState, hits: List<app.twinfile.fs.SearchHit>) {
-        if (hits.isEmpty()) return
-        pane.searchSelected = emptySet()
-        val groups = hits.groupBy { it.source }
-        Ops.start("删除 ${hits.size} 项", { job ->
-            job.stats.totalFiles = hits.size
-            for (hit in hits) {
+    fun canTrashSearchHits(hits: List<SearchHit>): Boolean =
+        prefs.trashEnabled && hits.isNotEmpty() && hits.all {
+            it.source === app.local && app.trash.supports(it.path)
+        }
+
+    fun deleteSearchHits(pane: PaneState, hits: List<SearchHit>, toTrash: Boolean) {
+        val unique = hits.distinctBy { it.source.id to it.path }
+        if (unique.isEmpty()) return
+        // Never silently fall back to permanent deletion.
+        if (toTrash && !canTrashSearchHits(unique)) {
+            Ops.startFailureOnly("移到回收站") { throw FsException("部分项目不支持回收站，未执行删除") }
+            return
+        }
+        val targets = unique.filter { hit -> unique.none { parent ->
+            parent.source.id == hit.source.id && parent.path != hit.path &&
+                parent.entry.isDir && !parent.entry.isLink && Paths.isInside(hit.path, parent.path)
+        } }
+        val completed = mutableListOf<SearchHit>()
+        val attempted = mutableListOf<SearchHit>()
+        val title = if (toTrash) "移到回收站" else "删除"
+        Ops.start("$title ${targets.size} 项", { job ->
+            job.stats.totalFiles = targets.size
+            for (hit in targets) {
                 if (job.stats.cancelled) break
-                val path = hit.path
-                job.stats.current = hit.source.label(path)
-                hit.source.delete(path) { _, name -> job.stats.current = name; !job.stats.cancelled }
+                attempted += hit
+                job.stats.current = hit.source.label(hit.path)
+                if (toTrash) app.trash.moveToTrash(hit.path)
+                else hit.source.delete(hit.path) { _, name ->
+                    job.stats.current = name; !job.stats.cancelled
+                }
+                completed += hit
                 job.stats.doneFiles++
             }
         }) { viewModelScope.launch {
-            hits.forEach { hit -> pane.searchResults.remove(hit) }
-            groups.forEach { (source, sourceHits) -> sourceHits.map { it.parentPath }.distinct().forEach { refreshShowing(source, it) } }
+            // Stop affected in-flight scans before removing results, so queued snapshots
+            // cannot reintroduce a successfully deleted item.
+            for (p in panes) {
+                if (p.searchLoading && attempted.any { hit ->
+                    (p.recentView && hit.source === app.local) || p.source.id == hit.source.id
+                }) cancelSearch(p)
+                fun removed(hit: SearchHit): Boolean = completed.any { target ->
+                    target.source.id == hit.source.id && (target.path == hit.path ||
+                        (target.entry.isDir && !target.entry.isLink && Paths.isInside(hit.path, target.path)))
+                }
+                val removedKeys = p.searchResults.filter(::removed).map { p.searchKey(it) }.toSet()
+                p.searchResults.removeAll { removed(it) }
+                p.searchSelected = p.searchSelected - removedKeys
+                if (!p.searchMode && !p.trashView && !p.recentView && attempted.any { hit ->
+                    hit.source.id == p.source.id && (hit.parentPath == p.path ||
+                        (hit.entry.isDir && Paths.isInside(p.path, hit.path)))
+                }) refresh(p)
+            }
+            if (attempted.isNotEmpty()) storageVersion++
         } }
     }
 

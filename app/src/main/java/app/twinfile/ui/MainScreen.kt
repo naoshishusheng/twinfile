@@ -375,13 +375,11 @@ fun DialogHost(vm: MainViewModel, d: Dlg, close: () -> Unit, show: (Dlg) -> Unit
         )
         is Dlg.Props -> PropertiesDialog(d.pane.source, d.pane.path, d.entries, close, vm)
         is Dlg.SearchProps -> SearchPropertiesDialog(d.hits, close, vm)
-        is Dlg.SearchDelete -> AlertDialog(
-            onDismissRequest = close,
-            title = { Text("删除 ${d.hits.size} 项？") },
-            text = { Text("这些项目可能位于不同文件夹。删除后无法通过此搜索列表恢复。") },
-            confirmButton = { TextButton(onClick = { vm.deleteSearchHits(d.pane, d.hits); close() }) { Text("删除") } },
-            dismissButton = { TextButton(onClick = close) { Text("取消") } },
-        )
+        is Dlg.SearchDelete -> DeleteDialog(
+            d.hits.size, d.hits.first().entry.name, vm.canTrashSearchHits(d.hits),
+            vm.prefs.trashByDefault, close,
+            cloudTrash = d.hits.all { it.source is app.twinfile.cloud.CloudSource },
+        ) { toTrash -> vm.deleteSearchHits(d.pane, d.hits, toTrash); close() }
         is Dlg.SearchMenu -> {
             val hits = d.hits
             val p = d.pane
@@ -488,7 +486,7 @@ fun DialogHost(vm: MainViewModel, d: Dlg, close: () -> Unit, show: (Dlg) -> Unit
                     }
                 }
                 // ===========================================
-                add(MenuAction("删除", Icons.Filled.Delete) { show(Dlg.Delete(actionPane, es)) })
+                add(MenuAction("删除", Icons.Filled.Delete) { show(if (searchHit != null) Dlg.SearchDelete(p, listOf(searchHit)) else Dlg.Delete(actionPane, es)) })
                 add(MenuAction("重命名", Icons.Filled.DriveFileRenameOutline, single != null && searchHit == null) { show(Dlg.Rename(p, single!!)) })
                 add(MenuAction("创建副本", Icons.Filled.ControlPointDuplicate, searchHit == null) { vm.transfer(p, es, move = false, toSamePane = true) })
                 if (single != null && !single.isDir && Paths.extension(single.name) != "apk" && app.twinfile.ops.Archive.format(single.name) != null) {
