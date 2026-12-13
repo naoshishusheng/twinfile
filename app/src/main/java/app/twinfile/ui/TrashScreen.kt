@@ -67,14 +67,12 @@ private fun Trash.Item.timeDetails(days: Int, now: Long): String = buildString {
 
 internal class TrashUiState {
     var now by mutableStateOf(System.currentTimeMillis())
-    var records by mutableStateOf(emptyList<Trash.Item>())
     var menu by mutableStateOf(emptyList<Trash.Item>())
     var restore by mutableStateOf<List<Trash.Item>?>(null)
     var picked by mutableStateOf(emptyList<Trash.Item>())
     var properties by mutableStateOf(emptyList<Trash.Item>())
     var purge by mutableStateOf<List<Trash.Item>?>(null)
     var busy by mutableStateOf(false)
-    var loading by mutableStateOf(false)
 }
 internal val LocalTrashUi = staticCompositionLocalOf<TrashUiState> { error("Trash UI missing") }
 internal fun trashVisible(pane: PaneState, records: List<Trash.Item>): List<Trash.Item> {
@@ -103,15 +101,17 @@ internal fun TrashHost(vm: MainViewModel, content: @Composable () -> Unit) {
             }
         }
     }
-    LaunchedEffect(open, vm.storageVersion) {
-        if (open) {
-            state.loading = true
+    for (pane in vm.panes) {
+    LaunchedEffect(pane.trashView, vm.storageVersion, pane.trashRefreshTick) {
+        if (pane.trashView) {
+            pane.trashLoading = true
             try {
-                state.records = withContext(Dispatchers.IO) { vm.app.trash.items(Volumes.list(context).map { it.path }) }
-            } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { vm.say(e.message ?: "无法读取回收站") } finally { state.loading = false }
-            val keys = state.records.map { it.key() }.toSet()
-            vm.panes.filter { it.trashView }.forEach { it.searchSelected = it.searchSelected.intersect(keys) }
+                pane.trashRecords = withContext(Dispatchers.IO) { vm.app.trash.items(Volumes.list(context).map { it.path }) }
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { vm.say(e.message ?: "无法读取回收站") } finally { pane.trashLoading = false; pane.manualRefreshing = false }
+            val keys = pane.trashRecords.map { it.key() }.toSet()
+            pane.searchSelected = pane.searchSelected.intersect(keys)
         }
+    }
     }
     CompositionLocalProvider(LocalTrashUi provides state) { content() }
     fun act(items: List<Trash.Item>, restore: Boolean) {
@@ -150,7 +150,7 @@ internal fun TrashHost(vm: MainViewModel, content: @Composable () -> Unit) {
 @Composable
 internal fun TrashPaneContent(vm: MainViewModel, pane: PaneState, compact: Boolean) {
     val state = LocalTrashUi.current
-    val visible = trashVisible(pane, state.records)
+    val visible = trashVisible(pane, pane.trashRecords)
     val twin = LocalTwin.current
     val focused = vm.focus == pane.index
     val list = pane.trashList
@@ -185,11 +185,11 @@ internal fun TrashPaneContent(vm: MainViewModel, pane: PaneState, compact: Boole
             }
         }
         if (visible.isEmpty()) {
-            if (state.loading) {
+            if (pane.trashLoading) {
                 CircularProgressIndicator(Modifier.align(Alignment.Center).padding(24.dp))
             } else {
                 PaneEmptyMessage(
-                    if (state.records.isEmpty()) "回收站为空" else "暂无匹配的项目",
+                    if (pane.trashRecords.isEmpty()) "回收站为空" else "暂无匹配的项目",
                     Modifier.align(Alignment.Center),
                 )
             }
@@ -199,7 +199,7 @@ internal fun TrashPaneContent(vm: MainViewModel, pane: PaneState, compact: Boole
 @Composable
 internal fun TrashSelectionBar(vm: MainViewModel, pane: PaneState) {
     val state = LocalTrashUi.current
-    val visible = trashVisible(pane, state.records)
+    val visible = trashVisible(pane, pane.trashRecords)
     val selected = visible.filter { it.key() in pane.searchSelected }
     var more by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {

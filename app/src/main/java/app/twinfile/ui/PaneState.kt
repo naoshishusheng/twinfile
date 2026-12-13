@@ -23,6 +23,11 @@ enum class PaneMode { DIRECTORY, SEARCH, RECENT, TRASH }
 
 class PaneState(val index: Int, source: FileSource, private val showHidden: () -> Boolean) {
     internal var archiveReturn: ArchiveReturn? = null
+    var manualRefreshing by mutableStateOf(false)
+    var trashRefreshTick by mutableIntStateOf(0)
+    var trashRecords by mutableStateOf(emptyList<app.twinfile.ops.Trash.Item>())
+    var trashLoading by mutableStateOf(false)
+    var pendingLocate by mutableStateOf<String?>(null)
     var trashView by mutableStateOf(false)
     var trashSort by mutableStateOf(TrashSort.DELETED)
     var trashReverse by mutableStateOf(false)

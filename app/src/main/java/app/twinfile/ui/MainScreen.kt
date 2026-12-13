@@ -545,7 +545,7 @@ private fun TopBar(vm: MainViewModel, onMenu: () -> Unit, show: (Dlg) -> Unit, n
                 if (pane.searchMode) {
                     val summary = pane.searchSummary
                     val status = when {
-                        pane.trashView -> trashVisible(pane, trash.records).let { rows ->
+                        pane.trashView -> trashVisible(pane, pane.trashRecords).let { rows ->
                             buildList {
                                 add("${rows.count { it.isDir }} 个文件夹")
                                 add("${rows.count { !it.isDir }} 个文件")
@@ -625,12 +625,10 @@ private fun TopBar(vm: MainViewModel, onMenu: () -> Unit, show: (Dlg) -> Unit, n
                     DropdownMenuItem({ Text(label) }, { menu = false; action() })
                 }
                 item("刷新") {
-                    vm.clearHighlight(vm.active)
-                    vm.clearHighlight(vm.other)
-                    if (pane.trashView) vm.refreshAll() else if (pane.recentView) vm.startRecent(pane) else if (pane.searchMode) vm.startSearch(pane) else vm.refreshAll()
+                    vm.refreshPane(pane)
                 }()
                 run {
-                    item("全选") { if (pane.trashView) pane.searchSelected = trashVisible(pane, trash.records).map { it.key() }.toSet() else vm.selectAll(pane) }()
+                    item("全选") { if (pane.trashView) pane.searchSelected = trashVisible(pane, pane.trashRecords).map { it.key() }.toSet() else vm.selectAll(pane) }()
                     item(if (pane.searchMode) "筛选" else "过滤") { show(Dlg.Filter(pane)) }()
                     item("排序方式") { if (pane.trashView) trashSortDialog = true else show(Dlg.Sort(pane)) }()
                     if (!pane.trashView) item(if (vm.prefs.showHidden) "不显示隐藏文件" else "显示隐藏文件") {
@@ -641,7 +639,7 @@ private fun TopBar(vm: MainViewModel, onMenu: () -> Unit, show: (Dlg) -> Unit, n
                         if (pane.source.phonePaths) item("设为首页") { vm.setHome(pane) }()
                     }
                 }
-                if (pane.trashView) item("清空回收站") { if (!trash.busy && trash.records.isNotEmpty()) trash.purge = trash.records.toList() }()
+                if (pane.trashView) item("清空回收站") { if (!trash.busy && pane.trashRecords.isNotEmpty()) trash.purge = pane.trashRecords.toList() }()
                 if (pane.recentView || pane.trashView) item("返回目录") { vm.closeSearch(pane) }()
                 if (vm.prefs.dualPane) item("交换窗口") { vm.swapPanes() }()
                 item(if (vm.prefs.dualPane) "切换为单栏" else "切换为双栏") { vm.prefs.update { dualPane = !dualPane } }()
@@ -763,7 +761,7 @@ private fun BottomBar(vm: MainViewModel, pane: PaneState, show: (Dlg) -> Unit, s
             BarButton(Icons.AutoMirrored.Filled.ArrowForward, "前进", pane.canForward && !pane.recentView && !pane.trashView) { vm.forward(pane) }
             BarButton(Icons.Filled.Add, "新建", !pane.recentView && !pane.trashView) { show(Dlg.NewItem(pane)) }
             if (vm.prefs.dualPane) BarButton(Icons.Filled.SwapHoriz, "同步到另一栏（长按交换）", onLong = { vm.swapPanes() }) { vm.syncOther() }
-            else BarButton(Icons.Filled.Refresh, "刷新") { if (pane.recentView) vm.startRecent(pane) else vm.refreshAll() }
+            else BarButton(Icons.Filled.Refresh, "刷新") { vm.refreshPane(pane) }
             BarButton(Icons.Filled.History, "最近文件") { recent() }
         }
     }

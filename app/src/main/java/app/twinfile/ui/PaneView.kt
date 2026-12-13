@@ -22,6 +22,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.first
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -67,7 +71,7 @@ const val PARENT_KEY = "\u0000.."
  * menu, and a sideways swipe on a row selects it — keep the finger down and move up or down
  * to paint more rows with the same state.
  */
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun PaneView(
     vm: MainViewModel,
@@ -102,6 +106,7 @@ fun PaneView(
             }
     ) {
         if (showHeader) PaneHeader(vm.label(pane), pane, focused)
+        PullToRefreshBox(isRefreshing = pane.manualRefreshing, onRefresh = { vm.refreshPane(pane) }, modifier = Modifier.fillMaxSize()) {
         if (pane.trashView) {
             TrashPaneContent(vm, pane, compact)
         } else if (pane.searchMode) {
@@ -113,6 +118,20 @@ fun PaneView(
             if (pane.navTick == 0 || !vm.prefs.animateNav) return@LaunchedEffect
             slide.snapTo(pane.navDir.toFloat())
             slide.animateTo(0f, tween(240, easing = FastOutSlowInEasing))
+        }
+        val list = pane.listState
+        val reserve = with(LocalDensity.current) { 56.dp.roundToPx() }
+        LaunchedEffect(list, pane.pendingLocate) {
+            val key = pane.pendingLocate ?: return@LaunchedEffect
+            val info = snapshotFlow { list.layoutInfo }.first { layout -> layout.visibleItemsInfo.isNotEmpty() }
+            val target = info.visibleItemsInfo.firstOrNull { it.key == key }
+            if (target == null) { pane.pendingLocate = null; return@LaunchedEffect }
+            val parentHeight = if (vm.prefs.stickyParent) info.visibleItemsInfo.firstOrNull { it.key == PARENT_KEY }?.size ?: 0 else 0
+            val safeHeight = (info.viewportEndOffset - info.viewportStartOffset - parentHeight - reserve).coerceAtLeast(0)
+            val count = safeHeight / target.size.coerceAtLeast(1)
+            val before = when { count >= 5 -> 2; count >= 3 -> 1; else -> 0 }
+            list.scrollToItem((target.index - before - if (parentHeight > 0) 1 else 0).coerceAtLeast(0))
+            pane.pendingLocate = null
         }
         Box(Modifier.fillMaxSize()) {
             LazyColumn(
@@ -173,6 +192,7 @@ fun PaneView(
             }
         }
         } // !pane.searchMode
+        } // PullToRefreshBox
     }
 }
 

@@ -195,7 +195,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** Starts a name search below the pane's current directory. The user explicitly submits it. */
-    fun startSearch(pane: PaneState, keyword: String = pane.searchQuery, maxDepth: Int? = pane.searchMaxDepth, matchCase: Boolean = pane.searchMatchCase) {
+    fun startSearch(pane: PaneState, keyword: String = pane.searchQuery, maxDepth: Int? = pane.searchMaxDepth, matchCase: Boolean = pane.searchMatchCase, preserve: Boolean = false) {
         val query = keyword.trim()
         if (query.isEmpty()) return say("请输入搜索关键词")
         if (pane.recentView || pane.trashView) return say("请先打开一个文件夹")
@@ -206,17 +206,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val generation = pane.searchGeneration
 
         pane.searchMode = true
-        pane.searchSelected = emptySet()
-        pane.searchSort = pane.sort
+        if (!preserve) pane.searchSelected = emptySet()
+        if (!preserve) pane.searchSort = pane.sort
         pane.searchQuery = query
         pane.searchMaxDepth = maxDepth
         pane.searchMatchCase = matchCase
         pane.searchRootSource = source
         pane.searchRootPath = rootPath
-        pane.searchResults.clear()
+        val refreshedHits = mutableListOf<SearchHit>()
+        if (!preserve) pane.searchResults.clear()
         // A newly submitted search always begins at the top. Subsequent result arrivals
         // keep the user's numeric scroll position through positional item keys.
-        pane.searchListState = LazyListState()
+        if (!preserve) pane.searchListState = LazyListState()
         pane.searchLoading = true
         pane.searchCancelled = false
         pane.searchProgress = SearchProgress(0, 0L, 0, 0)
@@ -238,7 +239,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         matchCase = matchCase,
                         onResult = { hit ->
                             withContext(Dispatchers.Main.immediate) {
-                                if (pane.searchGeneration == generation) pane.searchResults.add(hit)
+                                if (pane.searchGeneration == generation) {
+                                    if (preserve) refreshedHits.add(hit) else pane.searchResults.add(hit)
+                                }
                             }
                         },
                         onProgress = { progress ->
@@ -249,6 +252,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
                 if (pane.searchGeneration == generation) {
+                    if (preserve) {
+                        pane.searchResults.clear(); pane.searchResults.addAll(refreshedHits)
+                        pane.searchSelected = pane.searchSelected.intersect(refreshedHits.map { pane.searchKey(it) }.toSet())
+                    }
                     pane.searchSummary = summary
                     pane.searchProgress = SearchProgress(
                         summary.directoriesVisited,
@@ -271,7 +278,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     FileLog.w("search $rootPath", e)
                 }
             } finally {
-                if (pane.searchGeneration == generation) searchJobs.remove(pane.index)
+                if (pane.searchGeneration == generation) { searchJobs.remove(pane.index); pane.manualRefreshing = false }
             }
         }
         searchJobs[pane.index] = job
@@ -283,6 +290,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         stopSearchJob(pane)
         pane.searchLoading = false
         pane.searchCancelled = true
+        pane.manualRefreshing = false
     }
 
     /** Leaves search mode and discards its transient results. */
@@ -295,9 +303,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         pane.trashSort = TrashSort.DELETED
         pane.trashReverse = false
         pane.trashList = LazyListState()
+        pane.trashRefreshTick++
     }
 
     fun closeSearch(pane: PaneState) {
+        pane.manualRefreshing = false
+        pane.pendingLocate = null
         if (pane.trashView) { pane.swipeKey = null; pane.swipeOffset = 0f }
         pane.trashView = false
         stopSearchJob(pane)
@@ -453,6 +464,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             pane.loading = false
             result.onSuccess {
                 pane.raw = it
+                pane.selected = pane.selected.intersect(it.map { e -> e.pathName }.toSet())
                 pane.error = if (it.size <= 1 && source === app.local && isRestricted(path))
                     "Android 11 起，系统不允许应用直接访问 Android/data 和 obb。\n在「设置 → 高级访问」开启 Shizuku 或 Root 后即可浏览。"
                 else null
@@ -460,27 +472,42 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 pane.reveal = null
                 if (!keepScroll || reveal != null) {
                     val keys = buildList {
-                        if (canGoUp(pane)) add(PARENT_KEY)
+                        if (canGoUp(pane) || pane.filter.isNotEmpty()) add(PARENT_KEY)
                         addAll(pane.visible.map { e -> e.pathName })
                     }
-                    val position = if (reveal != null) ScrollPosition(maxOf(0, reveal + (if (canGoUp(pane)) 1 else 0) - 3))
+                    val position = if (reveal != null) ScrollPosition(maxOf(0, reveal + (if (canGoUp(pane) || pane.filter.isNotEmpty()) 1 else 0)))
                         else pane.scrollMemory.restore(pane.loc, keys, prefs.restoreScroll)
                     // A fresh state is attached with the new listing. Reusing the old list can
                     // let Compose's previous row-key anchor undo an imperative scrollToItem.
                     pane.listState = androidx.compose.foundation.lazy.LazyListState(position.index, position.offset)
+                    pane.pendingLocate = if (reveal != null) pane.visible[reveal].pathName else null
                 }
                 if (!keepScroll) { pane.navDir = pane.pendingDir; pane.navTick++ }
                 afterLoad?.invoke()
             }.onFailure {
                 if (!keepScroll) { pane.navDir = pane.pendingDir; pane.navTick++ }
                 FileLog.w("list $path", it)
-                pane.raw = emptyList()
+                if (!keepScroll) pane.raw = emptyList()
                 pane.error = it.message ?: "无法打开"
             }
+            if (!pane.searchMode) pane.manualRefreshing = false
         }
     }
 
     fun refresh(pane: PaneState) = load(pane, keepScroll = true)
+
+    fun refreshPane(pane: PaneState) {
+        if (pane.manualRefreshing || (pane.searchMode && pane.searchLoading) ||
+            (pane.trashView && pane.trashLoading) || (!pane.searchMode && pane.loading)) return
+        clearHighlight(pane)
+        pane.manualRefreshing = true
+        when {
+            pane.trashView -> pane.trashRefreshTick++
+            pane.recentView -> startRecent(pane, preserve = true)
+            pane.searchMode -> startSearch(pane, preserve = true)
+            else -> refresh(pane)
+        }
+    }
 
     /** Reloads every pane that shows [dir] (after an operation changed it). */
     fun refreshShowing(source: FileSource, vararg dirs: String) {
@@ -622,7 +649,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         startRecent(pane)
     }
 
-    fun startRecent(pane: PaneState) {
+    fun startRecent(pane: PaneState, preserve: Boolean = false) {
         if (!pane.recentView) return
         stopSearchJob(pane)
         val generation = pane.searchGeneration
@@ -630,8 +657,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val hidden = prefs.showHidden
         val history = prefs.openedFiles.toList()
         pane.searchListState = if (opened) pane.recentOpenedList else pane.recentModifiedList
-        pane.searchSelected = emptySet()
-        pane.searchResults.clear()
+        if (!preserve) { pane.searchSelected = emptySet(); pane.searchResults.clear() }
         pane.searchLoading = true
         pane.searchCancelled = false
         pane.searchError = null
@@ -660,7 +686,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         val roots = Volumes.list(app).map { File(it.path).canonicalFile }.distinct()
                         val index = RecentFileIndex(RecentFiles.LIMIT)
                         val available = RecentFiles.indexed(app, roots, hidden, index) { task.ensureActive() }
-                        withContext(Dispatchers.Main) { publish(index.snapshot(), 0) }
+                        if (!preserve) withContext(Dispatchers.Main) { publish(index.snapshot(), 0) }
                         var last = 0L
                         var finalCount = 0
                         index.scan(roots, hidden, { task.ensureActive() }) { count ->
@@ -669,18 +695,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             if (now - last > 350_000_000L) {
                                 last = now
                                 val snapshot = index.snapshot()
-                                viewModelScope.launch { if (pane.searchLoading) publish(snapshot, count) }
+                                viewModelScope.launch { if (pane.searchGeneration == generation && pane.searchLoading) {
+                                    if (!preserve) publish(snapshot, count)
+                                    else pane.searchProgress = SearchProgress(0, count.toLong(), snapshot.size, 0)
+                                } }
                             }
                         }
                         if (!available) withContext(Dispatchers.Main) {
                             if (pane.searchGeneration == generation) Ops.warn("最近文件查询警告", "系统索引不可用，当前按文件修改时间收集")
                         }
                         val finalSnapshot = index.snapshot()
-                        withContext(Dispatchers.Main) { publish(finalSnapshot, finalCount) }
+                        if (!preserve) withContext(Dispatchers.Main) { publish(finalSnapshot, finalCount) }
                         finalSnapshot
                     }
                 }
                 publish(result, pane.searchProgress?.entriesVisited?.toInt() ?: result.size)
+                if (preserve && pane.searchGeneration == generation) pane.searchSelected = pane.searchSelected.intersect(pane.searchResults.map { pane.searchKey(it) }.toSet())
             } catch (e: CancellationException) {
                 if (pane.searchGeneration == generation) pane.searchCancelled = true
             } catch (e: Exception) {
@@ -692,6 +722,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 if (pane.searchGeneration == generation) {
                     pane.searchLoading = false
                     searchJobs.remove(pane.index)
+                    pane.manualRefreshing = false
                 }
             }
         }
@@ -712,8 +743,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val bWasSearching = b.searchLoading
         val aWasCancelled = a.searchCancelled
         val bWasCancelled = b.searchCancelled
+        if (a.loading || b.loading || a.trashLoading || b.trashLoading) return
         stopSearchJob(a)
         stopSearchJob(b)
+        a.manualRefreshing = false; b.manualRefreshing = false
+        a.pendingLocate = null; b.pendingLocate = null
 
         fun <T> swap(getA: () -> T, setA: (T) -> Unit, getB: () -> T, setB: (T) -> Unit) {
             val av = getA(); val bv = getB(); setA(bv); setB(av)
@@ -731,6 +765,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         swap({ a.trashView }, { a.trashView = it }, { b.trashView }, { b.trashView = it })
         swap({ a.trashSort }, { a.trashSort = it }, { b.trashSort }, { b.trashSort = it })
         swap({ a.trashReverse }, { a.trashReverse = it }, { b.trashReverse }, { b.trashReverse = it })
+        swap({ a.trashRecords }, { a.trashRecords = it }, { b.trashRecords }, { b.trashRecords = it })
         swap({ a.trashList }, { a.trashList = it }, { b.trashList }, { b.trashList = it })
         swap({ a.recentView }, { a.recentView = it }, { b.recentView }, { b.recentView = it })
         swap({ a.recentOpened }, { a.recentOpened = it }, { b.recentOpened }, { b.recentOpened = it })

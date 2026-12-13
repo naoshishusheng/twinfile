@@ -532,7 +532,7 @@ private fun SearchJobCard(pane: PaneState, onCancel: (PaneState) -> Unit) {
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(
                         (if (pane.recentView) "" else "已检查 ${progress?.directoriesVisited ?: 0} 个目录 · ") +
-                            "${progress?.entriesVisited ?: 0} 个条目 · 找到 ${pane.searchResults.size} 项",
+                            "${progress?.entriesVisited ?: 0} 个条目 · 找到 ${progress?.matchesFound ?: pane.searchResults.size} 项",
                         fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, color = twin.muted,
                     )
                 }
