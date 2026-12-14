@@ -69,6 +69,25 @@ class MainActivity : ComponentActivity() {
         vm.syncBoardApproval?.invoke(r.resultCode == RESULT_OK)
         vm.syncBoardApproval = null
     }
+    private var pendingLan: (() -> Unit)? = null
+    private val lanPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        val action = pendingLan
+        pendingLan = null
+        if (ok) action?.invoke()
+        else Ops.warn("局域网权限", "未获得局域网访问权限，请在系统应用权限设置中允许附近设备访问后重试。")
+    }
+
+    private fun requireLan(host: String?, action: () -> Unit) {
+        if (LocalNetworkPermission.granted(this)) { action(); return }
+        lifecycleScope.launch {
+            val local = host == null || withContext(Dispatchers.IO) { LocalNetworkPermission.localHost(host) }
+            if (!local || LocalNetworkPermission.granted(this@MainActivity)) { action(); return@launch }
+            if (pendingLan != null) return@launch
+            pendingLan = action
+            lanPermission.launch(LocalNetworkPermission.NAME)
+        }
+    }
+
     private var granted by mutableStateOf(false)
     private var showExtractConfirm by mutableStateOf(false)
     private var pendingExtractPane: PaneState? = null
@@ -125,6 +144,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        vm.lanGate = ::requireLan
         enableEdgeToEdge()
         preferHighRefreshRate()
         granted = hasStorage()
@@ -319,6 +339,12 @@ class MainActivity : ComponentActivity() {
             OpenWithDialog(req, savedDefault = if (req.installOnly) null else vm.prefs.openers[Opener.defaultKey(req.file, req.mime)], setDefault = { k, c -> vm.prefs.update { if (c == null) openers.remove(k) else openers[k] = c.flattenToString() } },
                 close = { vm.openRequest = null })
         }
+    }
+
+    override fun onDestroy() {
+        vm.lanGate = null
+        pendingLan = null
+        super.onDestroy()
     }
 
     private fun openViewerFile(file: File) {

@@ -47,6 +47,23 @@ import java.io.File
 import java.util.Calendar
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
+    internal var lanGate: ((String?, () -> Unit) -> Unit)? = null
+    internal fun requireLan(host: String?, action: () -> Unit) {
+        val gate = lanGate
+        if (gate != null) gate(host, action) else action()
+    }
+
+    private fun gateSource(id: String, action: () -> Unit) {
+        when {
+            id.startsWith("net:") -> {
+                val config = app.net.locations.firstOrNull { it.sourceId == id }
+                if (config != null) requireLan(config.host, action) else action()
+            }
+            id.startsWith("pc:") && !id.startsWith("pc:sb:") -> requireLan(null, action)
+            else -> action()
+        }
+    }
+
     val archivePasswords = ArchivePasswords()
     var cloudBusy by mutableStateOf(false)
     var cloudStatus by mutableStateOf<String?>(null)
@@ -1455,14 +1472,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** Shows a source's home folder in [pane]. */
-    fun openSource(pane: PaneState, sourceId: String) {
-        val src = app.source(sourceId) ?: return say("位置不可用")
+    fun openSource(pane: PaneState, sourceId: String) = gateSource(sourceId) {
+        val src = app.source(sourceId) ?: return@gateSource say("位置不可用")
         focus = pane.index
         open(pane, src.home(), src)
     }
 
-    fun openBookmark(pane: PaneState, sourceId: String, path: String, isDir: Boolean = true) {
-        val src = app.source(sourceId) ?: return say("位置不可用")
+    fun openBookmark(pane: PaneState, sourceId: String, path: String, isDir: Boolean = true) = gateSource(sourceId) {
+        val src = app.source(sourceId) ?: return@gateSource say("位置不可用")
         focus = pane.index
         if (isDir) open(pane, path, src)
         else {

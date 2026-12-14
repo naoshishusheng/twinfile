@@ -142,9 +142,10 @@ private fun NetEditor(vm: MainViewModel, initial: NetConfig?, close: () -> Unit)
             status = "连接失败：请填写共享路径，例如 /share；暂不支持自动发现共享"
             return
         }
+        val cfg = build()
+        vm.requireLan(cfg.host) {
         testing = true
         status = "正在连接…"
-        val cfg = build()
         scope.launch {
             val r = withContext(Dispatchers.IO) {
                 val src = vm.app.net.create(cfg)
@@ -164,6 +165,8 @@ private fun NetEditor(vm: MainViewModel, initial: NetConfig?, close: () -> Unit)
                 else status = "连接失败：${e.message}"
             }
         }
+    }
+
     }
 
     SimpleScaffold(if (initial == null) "添加网络位置" else "编辑网络位置", close) {

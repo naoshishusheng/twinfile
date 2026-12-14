@@ -72,7 +72,7 @@ fun PcScreen(vm: MainViewModel, back: () -> Unit, openIn: (PcInfo) -> Unit) {
         if (ok) scanning = true else error = "需要相机权限才能扫码；也可以用「局域网配对」"
     }
 
-    fun run(label: String, block: suspend () -> Unit) {
+    fun run(label: String, block: suspend () -> Unit) = vm.requireLan(null) {
         busy = label
         error = null
         scope.launch {

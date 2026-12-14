@@ -24,7 +24,7 @@ android {
     defaultConfig {
         applicationId = "app.twinfile"
         minSdk = 26
-        targetSdk = 36
+        targetSdk = 37
         versionCode = 9
         versionName = "0.6.0-fork.10"
         buildConfigField("String", "MICROSOFT_CLIENT_ID", "\"${providers.gradleProperty("twinfile.microsoftClientId").orNull ?: System.getenv("TWINFILE_MICROSOFT_CLIENT_ID") ?: ""}\"")
