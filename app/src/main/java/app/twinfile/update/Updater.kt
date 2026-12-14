@@ -7,7 +7,7 @@ import android.os.Build
 import android.provider.Settings
 import app.twinfile.BuildConfig
 import app.twinfile.ui.Opener
-import okhttp3.OkHttpClient
+import app.twinfile.net.HttpClientFactory
 import okhttp3.Request
 import org.json.JSONObject
 import java.io.File
@@ -32,7 +32,10 @@ object Updater {
     )
 
     private val http by lazy {
-        OkHttpClient.Builder().connectTimeout(10, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).build()
+        HttpClientFactory.secure {
+            connectTimeout(10, TimeUnit.SECONDS)
+            readTimeout(30, TimeUnit.SECONDS)
+        }
     }
 
     val current: String get() = BuildConfig.VERSION_NAME

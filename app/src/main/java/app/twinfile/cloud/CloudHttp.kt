@@ -1,6 +1,7 @@
 package app.twinfile.cloud
 
 import app.twinfile.fs.FsException
+import app.twinfile.net.HttpClientFactory
 import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -25,9 +26,12 @@ class CloudHttpException(val status: Int) : FsException(when (status) {
 class CloudHttp(
     val base: HttpUrl,
     private val token: (forceRefresh: Boolean) -> String,
-    private val client: OkHttpClient = OkHttpClient.Builder().followRedirects(false)
-        .followSslRedirects(false).connectTimeout(20, TimeUnit.SECONDS)
-        .readTimeout(60, TimeUnit.SECONDS).writeTimeout(60, TimeUnit.SECONDS).build(),
+    private val client: OkHttpClient = HttpClientFactory.secure {
+        followRedirects(false)
+        connectTimeout(20, TimeUnit.SECONDS)
+        readTimeout(60, TimeUnit.SECONDS)
+        writeTimeout(60, TimeUnit.SECONDS)
+    },
     private val allowed: () -> Boolean = { true },
 ) {
     fun trusted(url: HttpUrl): Boolean = url.scheme == base.scheme && url.host == base.host && url.port == base.port
@@ -38,6 +42,7 @@ class CloudHttp(
     fun request(url: HttpUrl, method: String = "GET", body: RequestBody? = null,
                 headers: Map<String, String> = emptyMap(), authenticated: Boolean = true,
                 accepted: Set<Int> = emptySet()): Response {
+        if (!url.isHttps) throw FsException("云盘返回了不安全的传输地址")
         if (authenticated && !trusted(url)) throw FsException("拒绝向其他服务器发送云盘授权")
         if (!authenticated && (url.scheme != "https" && !trusted(url) || url.username.isNotEmpty() || url.password.isNotEmpty()))
             throw FsException("云盘返回了不安全的传输地址")

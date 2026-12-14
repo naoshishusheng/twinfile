@@ -2,7 +2,6 @@ package app.twinfile
 
 import app.twinfile.cloud.*
 import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -12,14 +11,14 @@ class CloudUploadTest {
     @get:Rule val tmp = TemporaryFolder()
 
     @Test fun oneDriveUploadsBoundedChunksWithoutBearer() {
-        MockWebServer().use { server ->
-            server.start()
+        TestHttps().use { tls ->
+            val server = tls.server
             val length = 5 * 1024 * 1024 + 17
             val file = tmp.newFile().apply { writeBytes(ByteArray(length) { (it % 251).toByte() }) }
             server.enqueue(MockResponse().setBody("""{"uploadUrl":"${server.url("/upload")}"}"""))
             server.enqueue(MockResponse().setResponseCode(202).setBody("""{"nextExpectedRanges":["5242880-"]}"""))
             server.enqueue(MockResponse().setResponseCode(201).setBody("""{"id":"done","name":"file 中文.bin","size":$length}"""))
-            val api = OneDriveApi(CloudHttp(server.url("/v1.0/"), { "token" }))
+            val api = OneDriveApi(CloudHttp(server.url("/v1.0/"), { "token" }, client = tls.client()))
             assertEquals(length.toLong(), api.upload("parent/id", "file 中文.bin", null, file).size)
             val start = server.takeRequest()
             assertEquals("Bearer token", start.getHeader("Authorization"))
@@ -37,10 +36,10 @@ class CloudUploadTest {
     }
 
     @Test fun oneDriveEmptyFileIsAnActualZeroByteUpload() {
-        MockWebServer().use { server ->
-            server.start()
+        TestHttps().use { tls ->
+            val server = tls.server
             server.enqueue(MockResponse().setResponseCode(201).setBody("""{"id":"empty","name":"empty.txt","size":0}"""))
-            val api = OneDriveApi(CloudHttp(server.url("/v1.0/"), { "token" }))
+            val api = OneDriveApi(CloudHttp(server.url("/v1.0/"), { "token" }, client = tls.client()))
             assertEquals(0L, api.upload("parent", "empty.txt", null, tmp.newFile()).size)
             val request = server.takeRequest()
             assertEquals("PUT", request.method)
@@ -50,14 +49,14 @@ class CloudUploadTest {
     }
 
     @Test fun googleResumableUploadChecksAcknowledgedRanges() {
-        MockWebServer().use { server ->
-            server.start()
+        TestHttps().use { tls ->
+            val server = tls.server
             val length = 4 * 1024 * 1024 + 3
             val file = tmp.newFile().apply { writeBytes(ByteArray(length)) }
             server.enqueue(MockResponse().addHeader("Location", server.url("/upload-session")))
             server.enqueue(MockResponse().setResponseCode(308).addHeader("Range", "bytes=0-4194303"))
             server.enqueue(MockResponse().setBody("""{"id":"done","name":"data.bin","mimeType":"application/octet-stream","size":"$length"}"""))
-            val api = GoogleDriveApi(CloudHttp(server.url("/drive/v3/"), { "token" }), server.url("/upload/drive/v3/"))
+            val api = GoogleDriveApi(CloudHttp(server.url("/drive/v3/"), { "token" }, client = tls.client()), server.url("/upload/drive/v3/"))
             assertEquals("done", api.upload("parent", "data.bin", null, file).id)
             val start = server.takeRequest()
             assertEquals("resumable", start.requestUrl!!.queryParameter("uploadType"))
@@ -71,13 +70,13 @@ class CloudUploadTest {
     }
 
     @Test fun failedUploadAbandonsSessionAndDoesNotRetryCreate() {
-        MockWebServer().use { server ->
-            server.start()
+        TestHttps().use { tls ->
+            val server = tls.server
             server.enqueue(MockResponse().setBody("""{"uploadUrl":"${server.url("/session")}"}"""))
             server.enqueue(MockResponse().setResponseCode(403).setBody("private provider error"))
             server.enqueue(MockResponse().setResponseCode(204))
             val file = tmp.newFile().apply { writeText("data") }
-            val api = OneDriveApi(CloudHttp(server.url("/v1.0/"), { "token" }))
+            val api = OneDriveApi(CloudHttp(server.url("/v1.0/"), { "token" }, client = tls.client()))
             assertTrue(runCatching { api.upload("root", "data", null, file) }.exceptionOrNull() is CloudHttpException)
             assertEquals("POST", server.takeRequest().method)
             assertEquals("PUT", server.takeRequest().method)
@@ -89,12 +88,12 @@ class CloudUploadTest {
     }
 
     @Test fun googleEmptyFilesDoNotNeedResumableSessions() {
-        MockWebServer().use { server ->
-            server.start()
+        TestHttps().use { tls ->
+            val server = tls.server
             val empty = """{"id":"empty","name":"empty.txt","mimeType":"application/octet-stream","size":"0"}"""
             server.enqueue(MockResponse().setBody(empty))
             server.enqueue(MockResponse().setBody(empty))
-            val api = GoogleDriveApi(CloudHttp(server.url("/drive/v3/"), { "token" }), server.url("/upload/drive/v3/"))
+            val api = GoogleDriveApi(CloudHttp(server.url("/drive/v3/"), { "token" }, client = tls.client()), server.url("/upload/drive/v3/"))
             val file = tmp.newFile()
             assertEquals(0L, api.upload("parent", "empty.txt", null, file).size)
             val create = server.takeRequest()

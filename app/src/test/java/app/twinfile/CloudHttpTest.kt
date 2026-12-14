@@ -2,16 +2,15 @@ package app.twinfile
 
 import app.twinfile.cloud.*
 import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.*
 import org.junit.Test
 import java.util.concurrent.TimeUnit
 
 class CloudHttpTest {
     @Test fun paginationReadsEveryPageAndRejectsForeignNextLinks() {
-        MockWebServer().use { server ->
-            server.start()
-            val http = CloudHttp(server.url("/v1.0/"), { "secret" })
+        TestHttps().use { tls ->
+            val server = tls.server
+            val http = CloudHttp(server.url("/v1.0/"), { "secret" }, client = tls.client())
             server.enqueue(MockResponse().setBody("""{"value":[{"id":"1","name":"a","size":1}],"@odata.nextLink":"${server.url("/next")}"}"""))
             server.enqueue(MockResponse().setBody("""{"value":[{"id":"2","name":"b","size":2}]}"""))
             assertEquals(listOf("a", "b"), OneDriveApi(http).children("root").map { it.name })
@@ -24,10 +23,10 @@ class CloudHttpTest {
     }
 
     @Test fun unauthorizedRefreshesOnceAndNeverExposesProviderErrorBody() {
-        MockWebServer().use { server ->
-            server.start()
+        TestHttps().use { tls ->
+            val server = tls.server
             val flags = mutableListOf<Boolean>()
-            val http = CloudHttp(server.url("/"), { force -> flags += force; if (force) "new" else "old" })
+            val http = CloudHttp(server.url("/"), { force -> flags += force; if (force) "new" else "old" }, client = tls.client())
             server.enqueue(MockResponse().setResponseCode(401))
             server.enqueue(MockResponse().setBody("{}"))
             http.json(server.url("/test"))
@@ -42,11 +41,11 @@ class CloudHttpTest {
     }
 
     @Test fun preauthenticatedDownloadDoesNotCarryBearerEvenOnSameHost() {
-        MockWebServer().use { server ->
-            server.start()
+        TestHttps().use { tls ->
+            val server = tls.server
             server.enqueue(MockResponse().setResponseCode(302).addHeader("Location", server.url("/temporary-download")))
             server.enqueue(MockResponse().setBody("file content"))
-            val http = CloudHttp(server.url("/"), { "token" })
+            val http = CloudHttp(server.url("/"), { "token" }, client = tls.client())
             assertEquals("file content", http.stream(server.url("/content")).use { String(it.readBytes()) })
             assertEquals("Bearer token", server.takeRequest().getHeader("Authorization"))
             assertNull(server.takeRequest().getHeader("Authorization"))
@@ -54,20 +53,20 @@ class CloudHttpTest {
     }
 
     @Test fun revokedAccountBlocksUploadSessionRequestsToo() {
-        MockWebServer().use { server ->
-            server.start()
-            val http = CloudHttp(server.url("/"), { "token" }, allowed = { false })
+        TestHttps().use { tls ->
+            val server = tls.server
+            val http = CloudHttp(server.url("/"), { "token" }, client = tls.client(), allowed = { false })
             assertTrue(runCatching { http.request(server.url("/upload"), authenticated = false) }.exceptionOrNull() is CloudAuthRequired)
             assertNull(server.takeRequest(20, TimeUnit.MILLISECONDS))
         }
     }
 
     @Test fun googlePaginationAndPdfExport() {
-        MockWebServer().use { server ->
-            server.start()
+        TestHttps().use { tls ->
+            val server = tls.server
             server.enqueue(MockResponse().setBody("""{"files":[{"id":"a","name":"Report","mimeType":"application/vnd.google-apps.document"}],"nextPageToken":"page2"}"""))
             server.enqueue(MockResponse().setBody("""{"files":[{"id":"b","name":"data.bin","mimeType":"application/octet-stream","size":"10"}]}"""))
-            val api = GoogleDriveApi(CloudHttp(server.url("/drive/v3/"), { "token" }))
+            val api = GoogleDriveApi(CloudHttp(server.url("/drive/v3/"), { "token" }, client = tls.client()))
             val files = api.children("parent'id")
             assertEquals(listOf("Report.pdf", "data.bin"), files.map { it.name })
             assertFalse(files.first().writable)
@@ -81,9 +80,9 @@ class CloudHttpTest {
     }
 
     @Test fun repeatedUnauthorizedStopsAfterOneRefreshAndBusyReadsRetry() {
-        MockWebServer().use { server ->
-            server.start()
-            val http = CloudHttp(server.url("/"), { "token" })
+        TestHttps().use { tls ->
+            val server = tls.server
+            val http = CloudHttp(server.url("/"), { "token" }, client = tls.client())
             server.enqueue(MockResponse().setResponseCode(401))
             server.enqueue(MockResponse().setResponseCode(401))
             assertTrue(runCatching { http.json(server.url("/test")) }.exceptionOrNull() is CloudAuthRequired)

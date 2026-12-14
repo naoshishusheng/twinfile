@@ -119,7 +119,18 @@ private fun NetEditor(vm: MainViewModel, initial: NetConfig?, close: () -> Unit)
     var password by remember { mutableStateOf(initial?.password ?: "") }
     var path by remember { mutableStateOf(initial?.path ?: "") }
     var encoding by remember { mutableStateOf(initial?.encoding ?: "UTF-8") }
-    var tls by remember { mutableStateOf(initial?.tls ?: false) }
+    var implicitTls by remember { mutableStateOf(initial?.takeIf { it.type == NetType.FTPS }?.tls ?: false) }
+    var useHttps by remember { mutableStateOf(initial?.takeIf { it.type == NetType.WEBDAV }?.tls ?: true) }
+    val tls = when (type) {
+        NetType.FTPS -> implicitTls
+        NetType.WEBDAV -> useHttps
+        else -> false
+    }
+    val defaultPort = when {
+        type == NetType.FTPS && implicitTls -> 990
+        type == NetType.WEBDAV && useHttps -> 443
+        else -> type.defaultPort
+    }
     var trustAll by remember { mutableStateOf(initial?.trustAll ?: false) }
     var keyFile by remember { mutableStateOf(initial?.keyFile ?: "") }
     var domain by remember { mutableStateOf(initial?.domain ?: "") }
@@ -128,10 +139,18 @@ private fun NetEditor(vm: MainViewModel, initial: NetConfig?, close: () -> Unit)
     var testing by remember { mutableStateOf(false) }
     var askTrust by remember { mutableStateOf<String?>(null) }
 
+    fun changeTls(value: Boolean) {
+        val oldDefault = defaultPort
+        if (type == NetType.FTPS) implicitTls = value else if (type == NetType.WEBDAV) useHttps = value
+        val newDefault = if (type == NetType.FTPS) { if (value) 990 else 21 } else { if (value) 443 else 80 }
+        if (port.toIntOrNull() == oldDefault) port = newDefault.toString()
+        status = null
+    }
+
     fun build() = NetConfig(
         id = initial?.id ?: java.util.UUID.randomUUID().toString(),
         type = type, name = name.trim(), host = host.trim(),
-        port = port.toIntOrNull() ?: if (type == NetType.FTPS && tls) 990 else if (type == NetType.WEBDAV && tls) 443 else type.defaultPort,
+        port = port.toIntOrNull() ?: defaultPort,
         user = user.trim(), password = password, path = path.trim().replace('\\', '/').ifEmpty { "/" }.let { if (it.startsWith("/")) it else "/$it" },
         encoding = encoding, tls = tls, trustAll = trustAll, keyFile = keyFile.trim(), hostKey = hostKey, domain = domain.trim(),
     )
@@ -173,13 +192,18 @@ private fun NetEditor(vm: MainViewModel, initial: NetConfig?, close: () -> Unit)
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).imePadding()) {
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 NetType.entries.forEach { t ->
-                    FilterChip(type == t, { type = t; hostKey = "" }, label = { Text(t.label) })
+                    FilterChip(type == t, {
+                        if (type != t) {
+                            if (port.toIntOrNull() == defaultPort) port = ""
+                            type = t; hostKey = ""; status = null
+                        }
+                    }, label = { Text(t.label) })
                 }
             }
             Field("名称（可选）", name) { name = it }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Field("主机", host, Modifier.weight(2f), hint = "192.168.1.10") { host = it; hostKey = "" }
-                Field("端口", port, Modifier.weight(1f), hint = type.defaultPort.toString(), number = true) { port = it }
+                Field("端口", port, Modifier.weight(1f), hint = defaultPort.toString(), number = true) { port = it }
             }
             Field("用户名" + when (type) { NetType.SMB -> "（留空为访客）"; NetType.FTP -> "（留空为匿名）"; else -> "" }, user) { user = it }
             Field(if (type == NetType.SFTP && keyFile.isNotBlank()) "私钥密码" else "密码", password, password = true) { password = it }
@@ -203,14 +227,20 @@ private fun NetEditor(vm: MainViewModel, initial: NetConfig?, close: () -> Unit)
                 }
                 else -> {}
             }
-            if (type == NetType.FTPS) CheckRow("隐式 TLS（通常端口 990）", tls) { tls = it }
-            if (type == NetType.WEBDAV) CheckRow("使用 HTTPS", tls) { tls = it }
+            if (type == NetType.FTPS) CheckRow("隐式 TLS（通常端口 990）", tls) { changeTls(it) }
+            if (type == NetType.WEBDAV) CheckRow("使用 HTTPS", tls) { changeTls(it) }
             if (type == NetType.FTPS || type == NetType.WEBDAV) CheckRow("信任所有证书（自签名证书时使用）", trustAll) { trustAll = it }
             if (type == NetType.SFTP && hostKey.isNotEmpty()) {
                 Text("主机指纹：$hostKey", Modifier.padding(top = 8.dp), fontSize = 12.sp, color = LocalTwin.current.muted)
             }
+            val statusIsError = status?.let { it.startsWith("连接失败") || it == "请填写主机地址" } == true
+            val cleartextWarning = type == NetType.FTP || (type == NetType.WEBDAV && !tls)
             status?.let { Text(it, Modifier.padding(top = 12.dp), fontSize = 13.sp,
-                color = if (it.startsWith("连接失败")) LocalTwin.current.error else LocalTwin.current.muted) }
+                color = if (statusIsError) LocalTwin.current.error else LocalTwin.current.muted) }
+            if (cleartextWarning && !statusIsError) {
+                Text("当前连接未加密，建议仅在可信网络中使用。",
+                    Modifier.padding(top = 12.dp), fontSize = 13.sp, color = LocalTwin.current.warning)
+            }
             Row(Modifier.padding(vertical = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedButton({ test() }, enabled = !testing) { Text("测试连接") }
                 Button({

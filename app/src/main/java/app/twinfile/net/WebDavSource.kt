@@ -36,20 +36,22 @@ class WebDavSource(config: NetConfig) : NetSource<Unit>(config, maxConnections =
     override val caps = setOf(Cap.SERVER_MOVE, Cap.SERVER_COPY)
 
     private val http: OkHttpClient by lazy {
-        val b = OkHttpClient.Builder()
-            .connectTimeout(10, TimeUnit.SECONDS)
-            .readTimeout(60, TimeUnit.SECONDS)
-            .writeTimeout(60, TimeUnit.SECONDS)
-            .followRedirects(true)
-        if (config.trustAll) {
-            b.sslSocketFactory(TrustAll.sslContext().socketFactory, TrustAll as X509TrustManager)
-            b.hostnameVerifier { _, _ -> true }
+        val configure: OkHttpClient.Builder.() -> Unit = {
+            connectTimeout(10, TimeUnit.SECONDS)
+            readTimeout(60, TimeUnit.SECONDS)
+            writeTimeout(60, TimeUnit.SECONDS)
+            followRedirects(true)
+            if (config.trustAll) {
+                sslSocketFactory(TrustAll.sslContext().socketFactory, TrustAll as X509TrustManager)
+                hostnameVerifier { _, _ -> true }
+            }
+            if (config.user.isNotBlank()) {
+                val cred = Credentials.basic(config.user, config.password, Charsets.UTF_8)
+                addInterceptor { chain -> chain.proceed(chain.request().newBuilder().header("Authorization", cred).build()) }
+            }
         }
-        if (config.user.isNotBlank()) {
-            val cred = Credentials.basic(config.user, config.password, Charsets.UTF_8)
-            b.addInterceptor { chain -> chain.proceed(chain.request().newBuilder().header("Authorization", cred).build()) }
-        }
-        b.build()
+        if (config.tls) HttpClientFactory.secure(configure)
+        else OkHttpClient.Builder().apply(configure).build()
     }
 
     private val base: HttpUrl by lazy {
